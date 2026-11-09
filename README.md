@@ -22,11 +22,15 @@ python3 -m http.server 4173
 
 Dann öffnen: http://localhost:4173
 
-## Deployment auf GitHub Pages
-1. Repository in dein Ziel-Repository kopieren.
-2. In GitHub: **Settings → Pages**.
-3. Source: `Deploy from a branch`, Branch z. B. `main`, Folder `/ (root)`.
-4. Nach dem Deploy ist die Seite direkt lauffähig (Singleplayer).
+## Deployment auf GitHub Pages (mit automatischem Test-Branch)
+Dieses Repo enthält einen Workflow, der jeden Push auf Nicht-`main`-Branches automatisch nach `pages-preview` deployt.
+
+1. In GitHub: **Settings → Pages**.
+2. Bei **Build and deployment** als Source **Deploy from a branch** wählen.
+3. Branch: `pages-preview`, Folder: `/ (root)`.
+4. Danach reicht ein Push auf den PR-Branch (auch Copilot-Commits) und die Preview-Seite wird automatisch aktualisiert.
+
+> Falls du in **Settings → Pages** nur den Bereich für eine verifizierte Domain siehst: Das passiert meist, wenn die Source schon auf **GitHub Actions** steht oder dir Rechte zum Ändern der Pages-Quelle fehlen. In dem Fall einmal mit Admin-Rechten die Source auf `pages-preview` stellen.
 
 ## Multiplayer konfigurieren (optional, ohne Login-Zwang)
 Da GitHub Pages statisch ist, braucht Live-Multiplayer einen externen Realtime-Dienst.
