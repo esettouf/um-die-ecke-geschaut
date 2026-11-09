@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Um die Ecke geschaut</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header>
+        <h1>Um die Ecke geschaut</h1>
+        <p>Kreuzworträtsel „Um die Ecke gedacht“ – mobil, speicherbar und optional gemeinsam spielbar.</p>
+      </header>
+
+      <section class="panel controls" aria-label="Spielsteuerung">
+        <label>
+          Rätsel auswählen
+          <select id="puzzleSelect"></select>
+        </label>
+
+        <fieldset>
+          <legend>Modus</legend>
+          <label><input type="radio" name="mode" value="single" checked /> Singleplayer</label>
+          <label><input type="radio" name="mode" value="multi" /> Multiplayer</label>
+        </fieldset>
+
+        <label id="roomWrap" class="hidden">
+          Multiplayer-Raum
+          <input id="roomInput" type="text" placeholder="z. B. familie-sonntag" autocomplete="off" />
+        </label>
+
+        <div class="buttons">
+          <button id="saveBtn" type="button">Speichern</button>
+          <button id="resetBtn" type="button">Zurücksetzen</button>
+          <button id="checkBtn" type="button">Lösung prüfen</button>
+        </div>
+
+        <p id="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="panel howto" aria-label="So benutzt du die Seite">
+        <h2>So benutzt du die Seite</h2>
+        <ol>
+          <li>Wähle oben ein Rätsel (das aktuelle Wochenrätsel ist vorausgewählt).</li>
+          <li>Tippe Buchstaben in die weißen Felder. Schwarze Felder sind gesperrt.</li>
+          <li>Mit <strong>Speichern</strong> sicherst du deinen Stand auf deinem Gerät.</li>
+          <li>Im <strong>Multiplayer</strong> nutzen alle denselben Raum-Namen und sehen Eingaben live.</li>
+          <li>Mit <strong>Lösung prüfen</strong> siehst du, ob alle Buchstaben korrekt sind.</li>
+        </ol>
+      </section>
+
+      <section class="panel">
+        <div id="grid" class="grid" aria-label="Kreuzworträtsel"></div>
+      </section>
+
+      <section class="panel clues" aria-label="Hinweise">
+        <div>
+          <h2>Waagrecht</h2>
+          <ol id="acrossClues"></ol>
+        </div>
+        <div>
+          <h2>Senkrecht</h2>
+          <ol id="downClues"></ol>
+        </div>
+      </section>
+    </main>
+
+    <script src="/config.js"></script>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "id": "2026-11-09",
+  "title": "Beispielrätsel (bitte via Sync ersetzen)",
+  "publishedAt": "2026-11-09",
+  "width": 5,
+  "height": 5,
+  "cells": [
+    { "number": 1 },
+    {},
+    {},
+    { "block": true },
+    { "number": 2 },
+    { "number": 3 },
+    { "block": true },
+    { "number": 4 },
+    {},
+    {},
+    {},
+    {},
+    { "block": true },
+    {},
+    { "block": true },
+    { "number": 5 },
+    {},
+    {},
+    {},
+    {},
+    { "block": true },
+    { "number": 6 },
+    {},
+    {},
+    {}
+  ],
+  "solution": [
+    "A", "L", "P", "", "O",
+    "N", "", "E", "R", "T",
+    "G", "O", "", "N", "",
+    "R", "A", "T", "E", "N",
+    "", "D", "A", "T", "E"
+  ],
+  "across": [
+    { "number": 1, "clue": "Bergwiese (Kurzform)" },
+    { "number": 2, "clue": "Kreisförmiger Buchstabe" },
+    { "number": 4, "clue": "Verb: etwas prüfen" },
+    { "number": 5, "clue": "Vermutungen äußern" },
+    { "number": 6, "clue": "Kalendertag (engl.)" }
+  ],
+  "down": [
+    { "number": 1, "clue": "Vorname (m)" },
+    { "number": 2, "clue": "Endung von Gerät" },
+    { "number": 3, "clue": "Strom aus dem Meer (abk.)" },
+    { "number": 4, "clue": "Wortteil: wieder" },
+    { "number": 6, "clue": "Tonfolge" }
+  ]
+}
