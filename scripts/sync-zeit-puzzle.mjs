@@ -133,7 +133,10 @@ async function tryExtractFromHtml(html, pageUrl) {
     if (puzzle) return puzzle;
   }
 
-  throw new Error("Konnte keine Puzzle-Daten im HTML oder in eingebundenen Daten finden.");
+  const preview = html.replace(/\s+/g, " ").slice(0, 500);
+  throw new Error(
+    `Konnte keine Puzzle-Daten finden. Eingebundene Scripts: ${scriptUrls.length}. HTML: ${preview}`
+  );
 }
 
 async function fetchPuzzle() {
