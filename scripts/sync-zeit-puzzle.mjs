@@ -119,6 +119,7 @@ async function tryExtractFromHtml(html, pageUrl) {
   const scriptUrls = scripts
     .map(({ source }) => source && new URL(source, page).toString())
     .filter((source) => source && new URL(source).origin === page.origin);
+  const scriptContents = [];
 
   for (const scriptUrl of scriptUrls) {
     const response = await fetch(scriptUrl, {
@@ -129,13 +130,20 @@ async function tryExtractFromHtml(html, pageUrl) {
       signal: AbortSignal.timeout(30_000)
     });
     if (!response.ok) continue;
-    const puzzle = findPuzzleInScript(await response.text());
+    const content = await response.text();
+    scriptContents.push(content);
+    const puzzle = findPuzzleInScript(content);
     if (puzzle) return puzzle;
   }
 
   const preview = html.replace(/\s+/g, " ").slice(0, 500);
+  const referencedUrls = [...new Set(
+    scriptContents
+      .join("\n")
+      .match(/https?:\/\/[^"'`\s]+|\/[^"'`\s]+(?:json|api)[^"'`\s]*/gi) || []
+  )].slice(0, 20);
   throw new Error(
-    `Konnte keine Puzzle-Daten finden. Eingebundene Scripts: ${scriptUrls.length}. HTML: ${preview}`
+    `Konnte keine Puzzle-Daten finden. Scripts: ${scriptUrls.length}; Referenzen: ${referencedUrls.join(", ")}. HTML: ${preview}`
   );
 }
 
