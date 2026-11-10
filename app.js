@@ -19,13 +19,13 @@ let activeRealtimePath = null;
 const config = window.UM_ECKE_CONFIG || {};
 
 async function loadIndex() {
-  const res = await fetch("/data/puzzles/index.json");
+  const res = await fetch(new URL("data/puzzles/index.json", document.baseURI));
   if (!res.ok) throw new Error("Konnte Rätselindex nicht laden");
   return res.json();
 }
 
 async function loadPuzzle(file) {
-  const res = await fetch(`/data/puzzles/${file}`);
+  const res = await fetch(new URL(`data/puzzles/${file}`, document.baseURI));
   if (!res.ok) throw new Error("Konnte Rätsel nicht laden");
   return res.json();
 }

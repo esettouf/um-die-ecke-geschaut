@@ -3,7 +3,6 @@ name: Deploy preview to pages-preview
 on:
   push:
     branches-ignore:
-      - main
       - pages-preview
   workflow_dispatch:
 
