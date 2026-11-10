@@ -144,7 +144,7 @@ async function tryExtractFromHtml(html, pageUrl) {
   )].slice(0, 20);
   const apiContext = scriptContents
     .join("\n")
-    .match(/.{0,120}eckeapi.{0,240}/gi)?.[0]
+    .match(/.{0,120}loadCrossword.{0,900}/gi)?.[0]
     ?.replace(/\s+/g, " ");
   throw new Error(
     `Konnte keine Puzzle-Daten finden. Scripts: ${scriptUrls.length}; Referenzen: ${referencedUrls.join(", ")}; API-Kontext: ${apiContext || "nicht gefunden"}. HTML: ${preview}`
