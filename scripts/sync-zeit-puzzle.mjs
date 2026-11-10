@@ -14,7 +14,9 @@ function parseDateFromText(text) {
 
 function toPuzzleShape(raw) {
   if (!raw || !raw.width || !raw.height || !Array.isArray(raw.cells)) {
-    throw new Error("Puzzle-Rohdaten enthalten nicht width/height/cells");
+    throw new Error(
+      `Puzzle-Rohdaten enthalten nicht width/height/cells: ${JSON.stringify(raw).slice(0, 1000)}`
+    );
   }
 
   return {
