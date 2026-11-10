@@ -41,39 +41,106 @@ function findPuzzle(value) {
   return null;
 }
 
-function tryExtractFromHtml(html) {
-  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
-  for (const [, content] of scripts) {
-    const trimmed = content.trim();
-    if (!trimmed) continue;
-
+function tryParseJson(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    const decoded = value
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/\\u0022/g, '"');
     try {
-      const json = JSON.parse(trimmed);
-      const candidate = findPuzzle(json);
-      if (candidate) return toPuzzleShape(candidate);
+      return JSON.parse(decoded);
     } catch {
-      // Some pages wrap JSON in a JavaScript assignment.
-      const start = trimmed.indexOf("{");
-      const end = trimmed.lastIndexOf("}");
-      if (start < 0 || end <= start) continue;
+      return null;
+    }
+  }
+}
 
-      try {
-        const candidate = findPuzzle(JSON.parse(trimmed.slice(start, end + 1)));
-        if (candidate) return toPuzzleShape(candidate);
-      } catch {
+function findPuzzleInScript(content) {
+  const trimmed = content.trim();
+  if (!trimmed) return null;
+
+  const direct = findPuzzle(tryParseJson(trimmed));
+  if (direct) return toPuzzleShape(direct);
+
+  for (let start = 0; start < trimmed.length; start += 1) {
+    if (trimmed[start] !== "{" && trimmed[start] !== "[") continue;
+
+    const opening = trimmed[start];
+    const closing = opening === "{" ? "}" : "]";
+    let depth = 0;
+    let quote = null;
+    let escaped = false;
+
+    for (let end = start; end < trimmed.length; end += 1) {
+      const character = trimmed[end];
+      if (quote) {
+        if (escaped) escaped = false;
+        else if (character === "\\") escaped = true;
+        else if (character === quote) quote = null;
         continue;
       }
+      if (character === '"' || character === "'") {
+        quote = character;
+        continue;
+      }
+      if (character === opening) depth += 1;
+      else if (character === closing) depth -= 1;
+      if (depth !== 0) continue;
+
+      const candidate = findPuzzle(tryParseJson(trimmed.slice(start, end + 1)));
+      if (candidate) return toPuzzleShape(candidate);
+      break;
     }
   }
 
-  throw new Error("Konnte keine Puzzle-Daten im HTML finden. Prüfe die Parser-Regeln im Script.");
+  return null;
+}
+
+function extractScriptTags(html) {
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)].map(
+    ([, attributes, content]) => ({
+      content,
+      source: attributes.match(/\bsrc=["']([^"']+)["']/i)?.[1] || null
+    })
+  );
+}
+
+async function tryExtractFromHtml(html, pageUrl) {
+  const scripts = extractScriptTags(html);
+  for (const { content } of scripts) {
+    const puzzle = findPuzzleInScript(content);
+    if (puzzle) return puzzle;
+  }
+
+  const page = new URL(pageUrl);
+  const scriptUrls = scripts
+    .map(({ source }) => source && new URL(source, page).toString())
+    .filter((source) => source && new URL(source).origin === page.origin);
+
+  for (const scriptUrl of scriptUrls) {
+    const response = await fetch(scriptUrl, {
+      headers: {
+        accept: "application/javascript,text/javascript,application/json",
+        "user-agent": "Mozilla/5.0 (compatible; um-die-ecke-geschaut-puzzle-sync/1.0)"
+      },
+      signal: AbortSignal.timeout(30_000)
+    });
+    if (!response.ok) continue;
+    const puzzle = findPuzzleInScript(await response.text());
+    if (puzzle) return puzzle;
+  }
+
+  throw new Error("Konnte keine Puzzle-Daten im HTML oder in eingebundenen Daten finden.");
 }
 
 async function fetchPuzzle() {
   const res = await fetch(SOURCE_URL, {
     headers: {
       accept: "text/html,application/json",
-      "user-agent": "um-die-ecke-geschaut-puzzle-sync/1.0"
+      "user-agent": "Mozilla/5.0 (compatible; um-die-ecke-geschaut-puzzle-sync/1.0)"
     },
     signal: AbortSignal.timeout(30_000)
   });
@@ -88,7 +155,7 @@ async function fetchPuzzle() {
   }
 
   const html = await res.text();
-  return tryExtractFromHtml(html);
+  return tryExtractFromHtml(html, SOURCE_URL);
 }
 
 async function updateIndex(puzzle) {
