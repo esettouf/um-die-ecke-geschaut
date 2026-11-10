@@ -241,21 +241,50 @@ async function fetchPuzzle() {
     return await tryExtractFromHtml(html, SOURCE_URL);
   } catch (error) {
     const gameId = new URL(SOURCE_URL).hash.match(/^#(\d+)$/)?.[1];
-    if (!gameId) throw error;
+    const apiBase = new URL(SOURCE_URL).origin;
+    const apiIds = gameId ? [gameId] : await findCurrentGameIds(apiBase);
+    for (const id of apiIds) {
+      const apiUrl = new URL(`/eckeapi/game/${id}`, SOURCE_URL);
+      const apiResponse = await fetch(apiUrl, {
+        headers: {
+          accept: "application/json",
+          "user-agent": "Mozilla/5.0 (compatible; um-die-ecke-geschaut-puzzle-sync/1.0)"
+        },
+        signal: AbortSignal.timeout(30_000)
+      });
+      if (apiResponse.ok) return toPuzzleShape(await apiResponse.json());
+    }
 
-    const apiUrl = new URL(`/eckeapi/game/${gameId}`, SOURCE_URL);
-    const apiResponse = await fetch(apiUrl, {
+    throw error;
+  }
+}
+
+async function findCurrentGameIds(origin) {
+  const ids = [];
+  for (const key of ["ecke", "crossword", "um-die-ecke"]) {
+    const response = await fetch(`${origin}/eckeapi/game/available/${key}`, {
       headers: {
         accept: "application/json",
         "user-agent": "Mozilla/5.0 (compatible; um-die-ecke-geschaut-puzzle-sync/1.0)"
       },
       signal: AbortSignal.timeout(30_000)
     });
-    if (!apiResponse.ok) {
-      throw new Error(`Abruf von ${apiUrl} fehlgeschlagen: ${apiResponse.status}`);
-    }
-    return toPuzzleShape(await apiResponse.json());
+    if (!response.ok) continue;
+
+    const value = await response.json();
+    const candidates = [];
+    const visit = (item) => {
+      if (!item || typeof item !== "object") return;
+      if (item.id && (item.releaseDate || item.gameNr)) candidates.push(item);
+      Object.values(item).forEach(visit);
+    };
+    visit(value);
+    candidates
+      .sort((a, b) => String(b.releaseDate || "").localeCompare(String(a.releaseDate || "")))
+      .forEach((item) => ids.push(String(item.id)));
+    if (ids.length) break;
   }
+  return [...new Set(ids)];
 }
 
 async function updateIndex(puzzle) {
