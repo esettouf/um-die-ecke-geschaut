@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "15 5 * * 1"
   workflow_dispatch:
+    inputs:
+      source_url:
+        description: "ZEIT puzzle URL (leave empty for the default)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -20,6 +25,8 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Sync ZEIT crossword
+        env:
+          ZEIT_ECKE_URL: ${{ inputs.source_url }}
         run: node scripts/sync-zeit-puzzle.mjs
 
       - name: Commit updated crossword
