@@ -13,6 +13,10 @@ function parseDateFromText(text) {
 }
 
 function toPuzzleShape(raw) {
+  if (raw?.questions && Array.isArray(raw.questions)) {
+    return toPuzzleShapeFromQuestions(raw);
+  }
+
   if (!raw || !raw.width || !raw.height || !Array.isArray(raw.cells)) {
     throw new Error(
       `Puzzle-Rohdaten enthalten nicht width/height/cells: ${JSON.stringify(raw).slice(0, 1000)}`
@@ -29,6 +33,67 @@ function toPuzzleShape(raw) {
     solution: raw.solution || [],
     across: raw.across || [],
     down: raw.down || []
+  };
+}
+
+function toPuzzleShapeFromQuestions(raw) {
+  const questions = raw.questions.filter(
+    (question) =>
+      Number.isInteger(question.xc) &&
+      Number.isInteger(question.yc) &&
+      (question.direction === "h" || question.direction === "v") &&
+      typeof question.answer === "string" &&
+      question.answer.length > 0
+  );
+  if (!questions.length) {
+    throw new Error("ZEIT-Puzzle enthält keine verwertbaren Fragen.");
+  }
+
+  const width = Math.max(
+    ...questions.map((question) => question.xc + (question.direction === "h" ? question.answer.length - 1 : 0))
+  );
+  const height = Math.max(
+    ...questions.map((question) => question.yc + (question.direction === "v" ? question.answer.length - 1 : 0))
+  );
+  const solution = Array(width * height).fill("");
+  const numbers = new Map();
+  const clues = { h: [], v: [] };
+
+  for (const question of questions) {
+    const xStep = question.direction === "h" ? 1 : 0;
+    const yStep = question.direction === "v" ? 1 : 0;
+    numbers.set(`${question.xc},${question.yc}`, question.nr);
+    clues[question.direction].push({
+      number: question.nr,
+      clue: question.question
+    });
+
+    [...question.answer].forEach((letter, offset) => {
+      const x = question.xc - 1 + xStep * offset;
+      const y = question.yc - 1 + yStep * offset;
+      const index = y * width + x;
+      if (solution[index] && solution[index] !== letter) {
+        throw new Error(`Widersprüchliche ZEIT-Puzzle-Daten bei ${question.nr}. Frage.`);
+      }
+      solution[index] = letter;
+    });
+  }
+
+  return {
+    id: raw.releaseDate?.slice(0, 10) || String(raw.id),
+    title: raw.name || "ZEIT Um die Ecke gedacht",
+    publishedAt: raw.releaseDate?.slice(0, 10) || new Date().toISOString().slice(0, 10),
+    width,
+    height,
+    cells: solution.map((letter, index) => {
+      const x = (index % width) + 1;
+      const y = Math.floor(index / width) + 1;
+      const number = numbers.get(`${x},${y}`);
+      return number ? { number } : letter ? {} : { block: true };
+    }),
+    solution,
+    across: clues.h.sort((a, b) => a.number - b.number),
+    down: clues.v.sort((a, b) => a.number - b.number)
   };
 }
 
@@ -172,7 +237,25 @@ async function fetchPuzzle() {
   }
 
   const html = await res.text();
-  return tryExtractFromHtml(html, SOURCE_URL);
+  try {
+    return await tryExtractFromHtml(html, SOURCE_URL);
+  } catch (error) {
+    const gameId = new URL(SOURCE_URL).hash.match(/^#(\d+)$/)?.[1];
+    if (!gameId) throw error;
+
+    const apiUrl = new URL(`/eckeapi/game/${gameId}`, SOURCE_URL);
+    const apiResponse = await fetch(apiUrl, {
+      headers: {
+        accept: "application/json",
+        "user-agent": "Mozilla/5.0 (compatible; um-die-ecke-geschaut-puzzle-sync/1.0)"
+      },
+      signal: AbortSignal.timeout(30_000)
+    });
+    if (!apiResponse.ok) {
+      throw new Error(`Abruf von ${apiUrl} fehlgeschlagen: ${apiResponse.status}`);
+    }
+    return toPuzzleShape(await apiResponse.json());
+  }
 }
 
 async function updateIndex(puzzle) {
