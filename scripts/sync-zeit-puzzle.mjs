@@ -18,9 +18,7 @@ function toPuzzleShape(raw) {
   }
 
   if (!raw || !raw.width || !raw.height || !Array.isArray(raw.cells)) {
-    throw new Error(
-      `Puzzle-Rohdaten enthalten nicht width/height/cells: ${JSON.stringify(raw).slice(0, 1000)}`
-    );
+    throw new Error("Puzzle-Rohdaten enthalten nicht width/height/cells");
   }
 
   return {
@@ -186,8 +184,6 @@ async function tryExtractFromHtml(html, pageUrl) {
   const scriptUrls = scripts
     .map(({ source }) => source && new URL(source, page).toString())
     .filter((source) => source && new URL(source).origin === page.origin);
-  const scriptContents = [];
-
   for (const scriptUrl of scriptUrls) {
     const response = await fetch(scriptUrl, {
       headers: {
@@ -198,24 +194,11 @@ async function tryExtractFromHtml(html, pageUrl) {
     });
     if (!response.ok) continue;
     const content = await response.text();
-    scriptContents.push(content);
     const puzzle = findPuzzleInScript(content);
     if (puzzle) return puzzle;
   }
 
-  const preview = html.replace(/\s+/g, " ").slice(0, 500);
-  const referencedUrls = [...new Set(
-    scriptContents
-      .join("\n")
-      .match(/https?:\/\/[^"'`\s]+|\/[^"'`\s]+(?:json|api)[^"'`\s]*/gi) || []
-  )].slice(0, 20);
-  const apiContext = scriptContents
-    .join("\n")
-    .match(/.{0,120}loadCrossword.{0,900}/gi)?.[0]
-    ?.replace(/\s+/g, " ");
-  throw new Error(
-    `Konnte keine Puzzle-Daten finden. Scripts: ${scriptUrls.length}; Referenzen: ${referencedUrls.join(", ")}; API-Kontext: ${apiContext || "nicht gefunden"}. HTML: ${preview}`
-  );
+  throw new Error("Konnte keine Puzzle-Daten im HTML oder in eingebundenen Daten finden.");
 }
 
 async function fetchPuzzle() {
