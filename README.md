@@ -66,6 +66,11 @@ Optional mit anderer Quelle:
 ZEIT_ECKE_URL="https://spiele.zeit.de/ecke/" node scripts/sync-zeit-puzzle.mjs
 ```
 
+Die Synchronisation läuft nach dem Merge auf `main` jeden Montag automatisch. Bei
+Bedarf kann sie in GitHub unter **Actions → Sync current crossword → Run workflow**
+sofort gestartet werden. Das Feld **ZEIT puzzle URL** bleibt normalerweise leer;
+es kann für eine geänderte oder alternative ZEIT-Quelle überschrieben werden.
+
 Das Script aktualisiert:
 - `data/puzzles/index.json` (setzt das neue Rätsel als `current`)
 - `data/puzzles/<datum>.json`

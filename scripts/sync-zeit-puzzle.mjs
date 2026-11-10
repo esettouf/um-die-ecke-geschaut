@@ -30,24 +30,53 @@ function toPuzzleShape(raw) {
   };
 }
 
-function tryExtractFromHtml(html) {
-  const nextData = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-  if (nextData) {
-    const json = JSON.parse(nextData[1]);
-    const candidate = json?.props?.pageProps?.puzzle || json?.props?.pageProps?.data?.puzzle;
-    if (candidate) return toPuzzleShape(candidate);
-  }
+function findPuzzle(value) {
+  if (!value || typeof value !== "object") return null;
+  if (value.width && value.height && Array.isArray(value.cells)) return value;
 
-  const genericJson = html.match(/"puzzle"\s*:\s*(\{[\s\S]*?\})\s*[\},]/);
-  if (genericJson) {
-    return toPuzzleShape(JSON.parse(genericJson[1]));
+  for (const child of Object.values(value)) {
+    const candidate = findPuzzle(child);
+    if (candidate) return candidate;
+  }
+  return null;
+}
+
+function tryExtractFromHtml(html) {
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)];
+  for (const [, content] of scripts) {
+    const trimmed = content.trim();
+    if (!trimmed) continue;
+
+    try {
+      const json = JSON.parse(trimmed);
+      const candidate = findPuzzle(json);
+      if (candidate) return toPuzzleShape(candidate);
+    } catch {
+      // Some pages wrap JSON in a JavaScript assignment.
+      const start = trimmed.indexOf("{");
+      const end = trimmed.lastIndexOf("}");
+      if (start < 0 || end <= start) continue;
+
+      try {
+        const candidate = findPuzzle(JSON.parse(trimmed.slice(start, end + 1)));
+        if (candidate) return toPuzzleShape(candidate);
+      } catch {
+        continue;
+      }
+    }
   }
 
   throw new Error("Konnte keine Puzzle-Daten im HTML finden. Prüfe die Parser-Regeln im Script.");
 }
 
 async function fetchPuzzle() {
-  const res = await fetch(SOURCE_URL);
+  const res = await fetch(SOURCE_URL, {
+    headers: {
+      accept: "text/html,application/json",
+      "user-agent": "um-die-ecke-geschaut-puzzle-sync/1.0"
+    },
+    signal: AbortSignal.timeout(30_000)
+  });
   if (!res.ok) {
     throw new Error(`Abruf von ${SOURCE_URL} fehlgeschlagen: ${res.status}`);
   }
