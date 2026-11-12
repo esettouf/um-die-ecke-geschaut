@@ -253,7 +253,7 @@ group("App allein", () => {
 
 group("Layout", () => {
   test("Smartphone-Breite: Seite scrollt nicht seitlich, Dock klebt unten, Felder gut tippbar", async () => {
-    const app = await openApp({ width: 390, height: 700, data: null }); // echte, ausgelieferte Daten
+    const app = await openApp({ width: 390, height: 700 });
     const root = app.doc.documentElement;
     assert.ok(root.scrollWidth <= root.clientWidth, `Seite ist ${root.scrollWidth}px breit bei ${root.clientWidth}px`);
     const dock = app.$(".dock").getBoundingClientRect();
@@ -264,7 +264,7 @@ group("Layout", () => {
   });
 
   test("Desktop-Breite: Gitter und Hinweislisten stehen nebeneinander", async () => {
-    const app = await openApp({ width: 1200, height: 800, data: null });
+    const app = await openApp({ width: 1200, height: 800 });
     const board = app.$(".board").getBoundingClientRect();
     const lists = app.$(".lists").getBoundingClientRect();
     assert.ok(lists.left >= board.right - 1, `Listen links ${lists.left}, Brett rechts ${board.right}`);
