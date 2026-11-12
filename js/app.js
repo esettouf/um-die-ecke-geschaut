@@ -469,6 +469,32 @@ function saveNow() {
   if (state.mode === "single" && state.puzzle) store.set(singleKey(state.puzzle.id), { cells: boardToObject(state.board) });
 }
 
+function legacyRoomBoard(puzzleId, room) {
+  if (!puzzleId) return null;
+  const prefix = `udeg:${puzzleId}:multi:`;
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith(prefix) && sanitizeRoom(key.slice(prefix.length)) === room) return store.get(key);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function migrateLegacySingleBoard(puzzle, model) {
+  if (store.get(singleKey(puzzle.id))?.cells) return;
+  const legacyIds = [puzzle.id, puzzle.releaseDate?.slice(0, 10)].filter((id, index, ids) => id && ids.indexOf(id) === index);
+  for (const id of legacyIds) {
+    const legacy = store.get(`udeg:${id}:single`);
+    if (!Array.isArray(legacy)) continue;
+    const board = boardFromObject(model, legacy);
+    store.set(singleKey(puzzle.id), { cells: boardToObject(board) });
+    return;
+  }
+}
+
 function shareLink() {
   const url = roomUrl();
   if (navigator.share) {
@@ -516,8 +542,11 @@ function startSession() {
     db,
     room: state.room,
     puzzleId: state.puzzle.id,
+    legacyPuzzleId: state.puzzle.releaseDate?.slice(0, 10),
     playerId,
     color: myColor,
+    legacyBoard: legacyRoomBoard(state.puzzle.id, state.room)
+      ?? legacyRoomBoard(state.puzzle.releaseDate?.slice(0, 10), state.room),
     onCells: applyRemoteCells,
     onPlayers: (players) => {
       state.players = players;
@@ -601,7 +630,16 @@ function joinRoom(name) {
 
 // ---------------------------------------------------------------------------- Rätsel laden
 function loadSingleBoard() {
-  state.board = boardFromObject(state.model, store.get(singleKey(state.puzzle.id))?.cells);
+  const saved = store.get(singleKey(state.puzzle.id));
+  if (saved?.cells) {
+    state.board = boardFromObject(state.model, saved.cells);
+  } else {
+    const legacyId = state.puzzle.releaseDate?.slice(0, 10);
+    const legacy = store.get(`udeg:${state.puzzle.id}:single`)
+      ?? (legacyId && legacyId !== state.puzzle.id ? store.get(`udeg:${legacyId}:single`) : null);
+    state.board = boardFromObject(state.model, legacy);
+    if (Array.isArray(legacy)) store.set(singleKey(state.puzzle.id), { cells: boardToObject(state.board) });
+  }
   state.authors = [];
   state.wrong = new Set();
   paintAll();
@@ -612,6 +650,7 @@ async function showPuzzle(entry) {
   const puzzle = await fetchJson(`${dataBase}${entry.file}`);
   puzzle.id = puzzle.id ?? entry.id;
   const model = buildModel(puzzle);
+  migrateLegacySingleBoard(puzzle, model);
   Object.assign(state, { entry, puzzle, model, wrong: new Set(), solvedShown: false });
   els.puzzleTitle.textContent = entry.label + (entry.sample ? " · Beispiel" : "");
   document.title = `${puzzle.title ?? "Rätsel"} – Um die Ecke geschaut`;
