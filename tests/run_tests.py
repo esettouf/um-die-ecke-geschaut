@@ -72,6 +72,7 @@ def kill_tree(process):
 def run_browser_tests(browser, timeout, grep=None, show=False):
     print(f"== Browser-Tests ({Path(browser).name}) ==", flush=True)
     server = dev_server.create_server(ROOT, "127.0.0.1", 0, test_hooks=True, keepalive=0.5)
+    server.config_mode = "mock"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/tests/browser/index.html"
     if grep:
