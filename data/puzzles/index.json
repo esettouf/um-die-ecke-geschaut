@@ -1,6 +1,11 @@
 {
-  "current": "beispiel",
+  "current": "2026-11-10",
   "puzzles": [
+    {
+      "id": "2026-11-10",
+      "label": "Woche vom 10.11.2026",
+      "file": "2026-11-10.json"
+    },
     {
       "id": "beispiel",
       "label": "Beispielrätsel",
