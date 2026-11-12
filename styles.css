@@ -81,11 +81,6 @@ button:hover { border-color: var(--accent); }
   padding: 0;
 }
 
-.cell.block {
-  background: #111827;
-  border-color: #111827;
-}
-
 .cell-wrap {
   position: relative;
 }
