@@ -7,10 +7,10 @@ const unique = () => `r${Math.random().toString(36).slice(2, 10)}`;
 const fast = { retryMinMs: 30, retryMaxMs: 150 };
 
 /** Startet einen "Spieler" (eigene Sitzung wie ein eigenes Gerät) und merkt sich, was er sieht. */
-function player(room, id, { color = 0, db = new RtdbClient(BASE, fast), puzzleId = "p1" } = {}) {
+function player(room, id, { color = 0, db = new RtdbClient(BASE, fast), puzzleId = "p1", legacyPuzzleId, legacyBoard, pollMs } = {}) {
   const seen = { players: [], statuses: [] };
   const session = new RoomSession({
-    db, room, puzzleId, playerId: id, color,
+    db, room, puzzleId, legacyPuzzleId, playerId: id, color, legacyBoard, pollMs,
     onPlayers: (players) => (seen.players = players),
     onStatus: (status) => seen.statuses.push(status),
   });
@@ -59,6 +59,41 @@ group("Mehrspieler: Felder", () => {
     await eventually(async () => Object.keys((await hooks.dump())?.rooms?.[room]?.p1?.cells ?? {}).length === 2);
     const late = player(room, "ccc", { color: 2 });
     await eventually(() => late.letters() === "1X,2Y", { message: `Nachzügler sieht: ${late.letters()}` });
+  });
+
+  test("Alte Firebase-Bretter werden migriert und nicht gelöscht", async () => {
+    await hooks.reset();
+    const room = unique();
+    const db = new RtdbClient(BASE);
+    await db.put(`rooms/${room}/puzzles/p1`, ["A", "B", "", "C"]);
+    const migrated = player(room, "aaa");
+    await eventually(() => migrated.letters() === "0A,1B,3C", { message: `Brett: ${migrated.letters()}` });
+    assert.deepEqual(await db.get(`rooms/${room}/puzzles/p1`), { 0: "A", 1: "B", 2: "", 3: "C" });
+    assert.deepEqual(await db.get(`rooms/${room}/p1/cells`), {
+      c0: { l: "A", c: 0 }, c1: { l: "B", c: 0 }, c3: { l: "C", c: 0 },
+    });
+  });
+
+  test("Alte Firebase-Bretter mit UTC-Rätsel-ID werden übernommen", async () => {
+    await hooks.reset();
+    const room = unique();
+    const db = new RtdbClient(BASE);
+    await db.put(`rooms/${room}/puzzles/2026-11-10`, ["A", "B"]);
+    const migrated = player(room, "aaa", { puzzleId: "2026-11-11", legacyPuzzleId: "2026-11-10" });
+    await eventually(() => migrated.letters() === "0A,1B", { message: `Brett: ${migrated.letters()}` });
+    assert.deepEqual(await db.get(`rooms/${room}/puzzles/2026-11-10`), { 0: "A", 1: "B" });
+  });
+
+  test("Alte lokale Raum-Eingaben werden mit dem aktuellen Raum zusammengeführt", async () => {
+    await hooks.reset();
+    const room = unique();
+    const legacy = ["A", "", "C"];
+    const migrated = player(room, "aaa", { legacyBoard: legacy });
+    await eventually(() => migrated.letters() === "0A,2C", { message: `Brett: ${migrated.letters()}` });
+    assert.deepEqual(legacy, ["A", "", "C"]);
+    assert.deepEqual(await new RtdbClient(BASE).get(`rooms/${room}/p1/cells`), {
+      c0: { l: "A", c: 0 }, c2: { l: "C", c: 0 },
+    });
   });
 
   test("Gleichzeitiges Tippen überschreibt sich nicht (Feld für Feld)", async () => {
@@ -159,6 +194,27 @@ group("Mehrspieler: Verbindung", () => {
     await eventually(() => b.letters() === "3X", { timeout: 8000, message: `B sieht: ${b.letters()}` });
     await eventually(() => a.seen.statuses.at(-1) === "online", { message: `Status A: ${a.seen.statuses}` });
     assert.equal(a.letters(), "3X");
+  });
+
+  test("Bei blockiertem Live-Stream bleiben eigene Buchstaben, fremde kommen per Abfrage", async () => {
+    const cells = {}; // "Server": der Stream meldet nach dem ersten Stand nie wieder etwas
+    const stalled = {
+      listen: (path, { onTree, onState }) => {
+        onState("online");
+        onTree(null);
+        return { stop() {}, reconnect() {} };
+      },
+      get: async () => ({ cells: structuredClone(cells) }),
+      put: async () => {},
+      patch: async (path, body) => void Object.assign(cells, body),
+      remove: async () => {},
+    };
+    const a = player(unique(), "aaa", { db: stalled, pollMs: 100 });
+    a.session.setCell(4, "K");
+    await sleep(2500); // länger als die Schutzzeit nach dem Senden
+    assert.equal(a.letters(), "4K");
+    cells.c9 = { l: "Q", c: 2 };
+    await eventually(() => a.letters() === "4K,9Q", { message: `A sieht: ${a.letters()}` });
   });
 
   test("Nach Neuverbindung sieht B auch, was A währenddessen getippt hat", async () => {
