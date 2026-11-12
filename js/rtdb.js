@@ -96,6 +96,13 @@ export class RtdbClient {
     return `${this.base}/${splitPath(path).map(encodeURIComponent).join("/")}.json${query}`;
   }
 
+  /** Einmaliges Lesen (ohne Stream). */
+  async get(path) {
+    const response = await this.fetch(this.url(path), { cache: "no-store" });
+    if (!response.ok) throw new RtdbError(response.status, `GET ${path}: HTTP ${response.status}`);
+    return response.json();
+  }
+
   async #write(method, path, body, extra = {}) {
     const response = await this.fetch(this.url(path, "?print=silent"), {
       method,

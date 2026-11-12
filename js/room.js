@@ -6,6 +6,8 @@
 // Geschrieben wird immer nur das einzelne Feld (kein Überschreiben des ganzen Bretts),
 // damit gleichzeitiges Tippen mehrerer Spieler sich nicht gegenseitig löscht.
 
+import { applyEvent } from "./rtdb.js";
+
 export const PLAYER_COLORS = [
   "#d9480f", "#1c7ed6", "#2f9e44", "#9c36b5", "#c2255c", "#0c8599", "#e67700", "#5f3dc4",
 ];
@@ -15,6 +17,7 @@ const PLAYER_TTL_MS = 40_000;
 const GUARD_MS = 1_500;
 const FLUSH_DELAY_MS = 40;
 const CURSOR_THROTTLE_MS = 300;
+const POLL_MS = 5_000;
 const ROOM_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 /** Raumname -> sicherer Firebase-Schlüssel (a-z, 0-9, -, _). */
@@ -84,9 +87,14 @@ export class RoomSession {
    * @param {(players: Array<{id: string, color: number, cursor: number|null}>) => void} [options.onPlayers]
    * @param {(status: "connecting"|"online"|"offline"|"denied") => void} [options.onStatus]
    */
-  constructor({ db, room, puzzleId, playerId, color, onCells, onPlayers, onStatus, now }) {
+  constructor({ db, room, puzzleId, legacyPuzzleId, migrateLegacy = true, playerId, color, legacyBoard, onCells, onPlayers, onStatus, now, pollMs = POLL_MS }) {
     this.db = db;
+    this.migrateLegacy = migrateLegacy;
+    this.pollMs = pollMs;
     this.base = `rooms/${room}/${puzzleId}`;
+    this.legacyBases = [...new Set([puzzleId, legacyPuzzleId].filter(Boolean))]
+      .map((id) => `rooms/${room}/puzzles/${id}`);
+    this.legacyBoard = legacyBoard;
     this.playerId = playerId;
     this.color = color;
     this.onCells = onCells ?? (() => {});
@@ -99,6 +107,8 @@ export class RoomSession {
     this.status = "connecting";
 
     this.tree = {};
+    this.treeVersion = 0; // zählt Stream-Ereignisse und eigene Schreibvorgänge
+    this.lastPoll = -Infinity;
     this.pending = new Map(); // noch nicht gesendete Änderungen
     this.guard = new Map(); // Feld -> Zeitpunkt bis zu dem lokale Werte Vorrang haben
     this.flushing = false;
@@ -115,7 +125,10 @@ export class RoomSession {
 
   start() {
     this.listener = this.db.listen(this.base, {
-      onTree: (tree) => this.#onTree(tree),
+      onTree: (tree) => {
+        this.treeVersion += 1;
+        this.#onTree(tree);
+      },
       onState: (state) => {
         this.streamState = state;
         if (state === "online") {
@@ -127,9 +140,12 @@ export class RoomSession {
     });
     this.#every(HEARTBEAT_MS, () => this.#heartbeat());
     this.#every(5_000, () => this.#refreshPlayers());
+    this.#every(this.pollMs, () => this.#poll());
   }
 
   stop() {
+    // Letzter Sendeversuch für noch nicht gesendete Eingaben, bevor die Seite oder der Raum geschlossen wird.
+    if (this.pending.size) this.db.patch(`${this.base}/cells`, this.#cellsBody(this.pending), { keepalive: true }).catch(() => {});
     this.stopped = true;
     for (const timer of this.timers) {
       clearInterval(timer);
@@ -154,11 +170,13 @@ export class RoomSession {
   }
 
   async clearAll() {
+    await this.inflight?.catch(() => {}); // sonst landet eine unterwegs befindliche Eingabe nach dem Löschen
     this.pending.clear();
     this.guard.clear();
     this.cells = new Map();
     this.onCells(this.cells);
     await this.db.remove(`${this.base}/cells`);
+    this.#writeThrough("put", "/cells", null);
   }
 
   setCursor(index) {
@@ -178,8 +196,9 @@ export class RoomSession {
   }
 
   #publishStatus() {
+    const reachable = this.streamState === "online" || this.now() - this.lastPoll < 2 * this.pollMs; // Abfrage ersetzt einen blockierten Stream
     const status =
-      this.streamState === "denied" ? "denied" : this.streamState !== "online" ? this.streamState : this.writeFailed ? "offline" : "online";
+      this.streamState === "denied" ? "denied" : !reachable ? this.streamState : this.writeFailed ? "offline" : "online";
     if (status !== this.status) {
       this.status = status;
       this.onStatus(status);
@@ -195,6 +214,43 @@ export class RoomSession {
     }
     this.#mergeCells();
     this.#refreshPlayers();
+    if (this.migrateLegacy && !this.legacyMigrationStarted) {
+      this.legacyMigrationStarted = true;
+      this.#migrateLegacyBoard();
+    }
+  }
+
+  async #migrateLegacyBoard() {
+    const legacy = {};
+    for (const path of this.legacyBases) {
+      try {
+        const remote = await this.db.get(path);
+        if (Array.isArray(remote) || (remote && typeof remote === "object")) {
+          for (const [index, letter] of Object.entries(remote)) {
+            if (/^\d+$/.test(index) && typeof letter === "string" && /^[A-Z]$/.test(letter)) {
+              legacy[`c${index}`] = { l: letter, c: 0 };
+            }
+          }
+        }
+      } catch {
+        // Older database rules may deny the legacy path; current room data remains usable.
+      }
+    }
+    if (Array.isArray(this.legacyBoard)) {
+      for (const [index, letter] of this.legacyBoard.entries()) {
+        if (typeof letter === "string" && /^[A-Z]$/.test(letter)) {
+          legacy[`c${index}`] ??= { l: letter, c: this.color };
+        }
+      }
+    }
+    if (!Object.keys(legacy).length || this.stopped) return;
+    try {
+      const current = await this.db.get(`${this.base}/cells`) ?? {};
+      const missing = Object.fromEntries(Object.entries(legacy).filter(([key]) => current[key] == null));
+      if (Object.keys(missing).length) await this.db.patch(`${this.base}/cells`, missing);
+    } catch {
+      // Keep the original data untouched if migration is unavailable.
+    }
   }
 
   #mergeCells() {
@@ -236,10 +292,11 @@ export class RoomSession {
     this.flushing = true;
     const batch = this.pending;
     this.pending = new Map();
-    const body = {};
-    for (const [index, value] of batch) body[`c${index}`] = value ? { l: value.letter, c: value.color } : null;
     try {
-      await this.db.patch(`${this.base}/cells`, body);
+      const body = this.#cellsBody(batch);
+      this.inflight = this.db.patch(`${this.base}/cells`, body);
+      await this.inflight;
+      this.#writeThrough("patch", "/cells", body);
       const until = this.now() + GUARD_MS;
       for (const index of batch.keys()) if (!this.pending.has(index)) this.guard.set(index, until);
       this.failures = 0;
@@ -254,6 +311,32 @@ export class RoomSession {
     this.flushing = false;
     this.#publishStatus();
     if (!this.writeFailed && this.pending.size) this.#scheduleFlush(0);
+  }
+
+  /** Bestätigte eigene Schreibvorgänge gelten sofort als Serverstand, auch wenn der Stream sie nicht (rechtzeitig) meldet. */
+  #writeThrough(type, path, data) {
+    this.tree = applyEvent(this.tree, { type, path, data }) ?? {};
+    this.treeVersion += 1;
+  }
+
+  /** Sicherheitsnetz für Netze, die den Live-Stream blockieren oder zwischenspeichern. */
+  async #poll() {
+    const version = this.treeVersion;
+    try {
+      const remote = await this.db.get(this.base);
+      if (this.stopped) return;
+      this.lastPoll = this.now();
+      if (version === this.treeVersion) this.#onTree(remote); // sonst war der Stream schneller
+      this.#publishStatus();
+    } catch {
+      // Kein Netz: der Stream-Status meldet es
+    }
+  }
+
+  #cellsBody(batch) {
+    const body = {};
+    for (const [index, value] of batch) body[`c${index}`] = value ? { l: value.letter, c: value.color } : null;
+    return body;
   }
 
   #heartbeat() {

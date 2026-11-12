@@ -538,11 +538,16 @@ function startSession() {
   state.authors = [];
   state.wrong = new Set();
   state.status = "connecting";
+  // Alte Eingaben nur einmal pro Gerät und Raum übernehmen, sonst kämen sie nach einem Zurücksetzen wieder.
+  const migratedKey = `udeg:v2:room-migrated:${state.room}:${state.puzzle.id}`;
+  const migrateLegacy = !store.get(migratedKey);
+  store.set(migratedKey, true);
   state.session = new RoomSession({
     db,
     room: state.room,
     puzzleId: state.puzzle.id,
     legacyPuzzleId: state.puzzle.releaseDate?.slice(0, 10),
+    migrateLegacy,
     playerId,
     color: myColor,
     legacyBoard: legacyRoomBoard(state.puzzle.id, state.room)
