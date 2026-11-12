@@ -2,5 +2,5 @@
 // Für "Gemeinsam spielen": Adresse der Firebase Realtime Database eintragen, siehe README.
 // Beispiel: "https://mein-projekt-default-rtdb.europe-west1.firebasedatabase.app"
 window.UM_ECKE_CONFIG = {
-  databaseURL: null,
+  databaseURL: "https://um-die-ecke-geschaut-default-rtdb.europe-west1.firebasedatabase.app/",
 };
