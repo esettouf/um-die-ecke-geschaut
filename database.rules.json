@@ -1,0 +1,34 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".validate": "$room.matches(/^[a-z0-9_-]{3,32}$/)",
+        "$puzzle": {
+          ".read": true,
+          ".write": true,
+          ".validate": "$puzzle.matches(/^[A-Za-z0-9_-]{1,40}$/)",
+          "cells": {
+            "$cell": {
+              ".validate": "$cell.matches(/^c[0-9]{1,4}$/) && newData.hasChildren(['l', 'c'])",
+              "l": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z]$/)" },
+              "c": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 8" },
+              "$other": { ".validate": false }
+            }
+          },
+          "players": {
+            "$player": {
+              ".validate": "$player.matches(/^[a-z0-9]{1,16}$/) && newData.hasChildren(['c', 't'])",
+              "c": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 8" },
+              "s": { ".validate": "newData.isNumber()" },
+              "t": { ".validate": "newData.isNumber()" },
+              "$other": { ".validate": false }
+            }
+          },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}

@@ -1,20 +1,18 @@
 {
-  "current": "2026-11-03",
+  "current": "2026-11-10",
   "puzzles": [
     {
-      "id": "2026-11-03",
-      "label": "Woche vom 3.11.2026",
-      "file": "2026-11-03.json"
+      "id": "2026-11-10",
+      "label": "Woche vom 10.11.2026",
+      "file": "2026-11-10.json"
     },
     {
-      "id": "2026-11-09",
-      "label": "Woche vom 09.11.2026",
-      "file": "2026-11-09.json"
-    },
-    {
-      "id": "2026-11-02",
-      "label": "Woche vom 02.11.2026",
-      "file": "2026-11-02.json"
+      "id": "beispiel",
+      "label": "Beispielrätsel",
+      "file": "beispiel.json",
+      "number": null,
+      "publishedAt": null,
+      "sample": true
     }
   ]
 }

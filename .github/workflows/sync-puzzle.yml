@@ -2,20 +2,24 @@ name: Sync current crossword
 
 on:
   schedule:
-    - cron: "15 5 * * 1"
+    # ZEIT stellt das neue Rätsel zur Donnerstagsausgabe bereit (online schon ab Mittwoch 00:00 Uhr MEZ).
+    # Mehrere Läufe fangen Verzögerungen ab; ein Lauf ohne Änderung macht nichts.
+    - cron: "17 4,9,15 * * 4" # Donnerstag 04:17, 09:17, 15:17 UTC
+    - cron: "17 6 * * 5" # Freitag als Reserve
   workflow_dispatch:
     inputs:
       source_url:
-        description: "ZEIT puzzle URL (leave empty for the default)"
+        description: "Quell-URL (leer lassen = https://spiele.zeit.de)"
         required: false
         default: ""
 
 permissions:
-  contents: write
+  contents: write # Rätseldaten committen
+  actions: write # Veröffentlichung (pages.yml) anstoßen
 
 concurrency:
   group: sync-puzzle
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -24,14 +28,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Sync ZEIT crossword
+        id: sync
+        continue-on-error: true # Teilerfolge sollen trotzdem committet werden
         env:
           ZEIT_ECKE_URL: ${{ inputs.source_url }}
-        run: node scripts/sync-zeit-puzzle.mjs
+        run: python scripts/sync_zeit_puzzle.py
 
-      - name: Commit updated crossword
+      - name: Validate puzzle data
+        run: python -m unittest discover -s tests/py -p "test_data.py"
+
+      - name: Commit and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if git diff --quiet -- data/puzzles; then
+          if [ -z "$(git status --porcelain -- data/puzzles)" ]; then
             echo "No crossword changes."
             exit 0
           fi
@@ -40,4 +56,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/puzzles
           git commit -m "chore: sync current crossword"
-          git push
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+          # Pushes mit dem GITHUB_TOKEN lösen keine Workflows aus, daher die Veröffentlichung explizit starten.
+          gh workflow run pages.yml --ref "$GITHUB_REF_NAME"
+
+      - name: Fail if the sync reported errors
+        if: steps.sync.outcome == 'failure'
+        run: |
+          echo "Der Sync hat Fehler gemeldet, siehe Schritt 'Sync ZEIT crossword'."
+          exit 1
