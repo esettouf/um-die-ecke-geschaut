@@ -99,16 +99,12 @@ function renderGrid(puzzle) {
   els.grid.style.gridTemplateColumns = `repeat(${puzzle.width}, var(--size))`;
 
   puzzle.cells.forEach((cell, index) => {
+    if (cell.block) return;
+
     const wrap = document.createElement("div");
     wrap.className = "cell-wrap";
-
-    if (cell.block) {
-      const block = document.createElement("div");
-      block.className = "cell block";
-      wrap.append(block);
-      els.grid.append(wrap);
-      return;
-    }
+    wrap.style.gridColumn = String((index % puzzle.width) + 1);
+    wrap.style.gridRow = String(Math.floor(index / puzzle.width) + 1);
 
     const input = document.createElement("input");
     input.className = "cell";
