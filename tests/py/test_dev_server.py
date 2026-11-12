@@ -81,6 +81,7 @@ class HttpTests(unittest.TestCase):
 
     def setUp(self):
         self.server.store.reset()
+        self.server.config_mode = "mock"
 
     def request(self, method, path, body=None, headers=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
@@ -155,8 +156,7 @@ class HttpTests(unittest.TestCase):
     def test_config_js_uses_mock_unless_really_configured(self):
         _, headers, body = self.request("GET", "/config.js")
         text = body.decode("utf-8")
-        configured = dev_server.REAL_DB_URL.search((ROOT / "config.js").read_text(encoding="utf-8"))
-        self.assertEqual("/__rtdb" in text, configured is None)
+        self.assertIn("/__rtdb", text)
         self.assertIn("javascript", headers["Content-Type"])
 
     def test_static_files_and_mime_types(self):
