@@ -15,6 +15,7 @@
 
   --cell-bg: #fffefb;
   --cell-line: #2d3533;
+  --cell-thin: #a7b0ac;
   --word: #cfe8e4;
   --sel: #f7cf4a;
   --sel-ink: #1c2321;
@@ -41,6 +42,7 @@
     --focus: #6cb2ff;
     --cell-bg: #222b2a;
     --cell-line: #7d8e89;
+    --cell-thin: #3e4c49;
     --word: #264744;
     --sel: #d9a912;
     --sel-ink: #111;
@@ -167,13 +169,17 @@ select, input[type="text"] {
   width: calc(var(--cell) + 1px);
   height: calc(var(--cell) + 1px);
   background: var(--cell-bg);
-  border: 1px solid var(--cell-line);
+  border: 1px solid var(--cell-thin);
   cursor: pointer;
   font: 700 calc(var(--cell) * 0.56) / 1 var(--font-ui);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 .cell.block { visibility: hidden; pointer-events: none; }
+.cell.wall-l { border-left: 3px solid var(--cell-line); }
+.cell.wall-t { border-top: 3px solid var(--cell-line); }
+.cell.wall-r { border-right: 3px solid var(--cell-line); }
+.cell.wall-b { border-bottom: 3px solid var(--cell-line); }
 .cell .num { position: absolute; top: 1px; left: 2px; font: 600 max(7px, calc(var(--cell) * 0.28)) / 1 var(--font-ui); color: var(--muted); pointer-events: none; }
 .cell .ch { color: var(--author, var(--ink)); pointer-events: none; text-transform: uppercase; }
 .cell.in-word { background: var(--word); }
