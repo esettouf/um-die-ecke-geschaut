@@ -124,6 +124,8 @@ function renderGrid() {
   els.grid.style.setProperty("--cols", model.width);
   els.grid.style.setProperty("--rows", model.height);
   els.grid.replaceChildren();
+  const at = (x, y) => (x >= 0 && y >= 0 && x < model.width && y < model.height ? model.cells[y * model.width + x] : null);
+  const sameWord = (a, b, dir) => Boolean(b && !b.block && a.words[dir] && a.words[dir] === b.words[dir]);
   state.cellEls = model.cells.map((cell) => {
     const el = document.createElement("div");
     el.className = "cell";
@@ -131,6 +133,13 @@ function renderGrid() {
       el.classList.add("block");
       el.setAttribute("aria-hidden", "true");
     } else {
+      // Dicke Linie, wo ein Wort beginnt oder endet
+      const right = at(cell.x + 1, cell.y);
+      const below = at(cell.x, cell.y + 1);
+      el.classList.toggle("wall-l", !sameWord(cell, at(cell.x - 1, cell.y), "across"));
+      el.classList.toggle("wall-t", !sameWord(cell, at(cell.x, cell.y - 1), "down"));
+      el.classList.toggle("wall-r", !right || right.block);
+      el.classList.toggle("wall-b", !below || below.block);
       el.setAttribute("role", "gridcell");
       el.dataset.index = String(cell.index);
       if (cell.number) {
