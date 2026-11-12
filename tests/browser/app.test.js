@@ -232,6 +232,30 @@ group("App allein", () => {
     assert.equal(reloaded.letters.slice(0, 5), "KAT··");
   });
 
+  test("Alter Einzelspieler-Spielstand wird übernommen und bleibt als Sicherung erhalten", async () => {
+    localStorage.clear();
+    const legacy = Array(42).fill("");
+    legacy[0] = "K";
+    legacy[1] = "A";
+    localStorage.setItem("udeg:2026-11-11:single", JSON.stringify(legacy));
+    const app = await openApp({ keepStorage: true });
+    assert.equal(app.letters.slice(0, 3), "KA·");
+    assert.deepEqual(JSON.parse(localStorage.getItem("udeg:2026-11-11:single")), legacy);
+    assert.deepEqual(JSON.parse(localStorage.getItem("udeg:v2:single:2026-11-11")).cells, { 0: "K", 1: "A" });
+  });
+
+  test("Spielstand mit alter UTC-Rätsel-ID wird übernommen", async () => {
+    localStorage.clear();
+    const legacy = Array(42).fill("");
+    legacy[0] = "K";
+    legacy[1] = "A";
+    localStorage.setItem("udeg:2026-11-10:single", JSON.stringify(legacy));
+    const app = await openApp({ keepStorage: true });
+    assert.equal(app.letters.slice(0, 3), "KA·");
+    assert.deepEqual(JSON.parse(localStorage.getItem("udeg:2026-11-10:single")), legacy);
+    assert.deepEqual(JSON.parse(localStorage.getItem("udeg:v2:single:2026-11-11")).cells, { 0: "K", 1: "A" });
+  });
+
   test("Bildschirmtastatur tippt Buchstaben, Umlaute und löscht", async () => {
     const app = await openApp();
     assert.equal(app.$(".keyboard").offsetHeight, 0, "Tastatur sollte auf dem Desktop zunächst aus sein");
@@ -274,7 +298,7 @@ group("Layout", () => {
 group("App gemeinsam", () => {
   test("Ohne Datenbank erklärt ein Dialog, was zu tun ist", async () => {
     await hooks.setConfig("none");
-    cleanup(() => hooks.setConfig("auto"));
+    cleanup(() => hooks.setConfig("mock"));
     const app = await openApp();
     app.click('.mode-btn[data-mode="multi"]');
     assert.ok(app.$("#setupDialog").open, "Hinweis-Dialog fehlt");
@@ -316,8 +340,19 @@ group("App gemeinsam", () => {
     await hooks.reset();
     const room = `raum-${rand()}`;
     const first = await openApp({ room, pid: "aaa" });
+    await eventually(() => first.$("#roomStatus").textContent === "Verbunden", {
+      message: `Sender-Verbindung: ${first.$("#roomStatus").textContent}`,
+    });
     first.type("katze");
-    await eventually(async () => Object.keys((await hooks.dump())?.rooms?.[room]?.["2026-11-11"]?.cells ?? {}).length === 5);
+    await eventually(async () => {
+      const dump = await hooks.dump();
+      const puzzle = Object.values(dump?.rooms?.[room] ?? {}).find((value) => value?.cells);
+      const cells = puzzle?.cells ?? {};
+      if (Object.keys(cells).length !== 5) {
+        throw new Error(JSON.stringify({ mode: first.mode, status: first.$("#roomStatus").textContent, letters: first.letters, room, cells }));
+      }
+      return true;
+    });
     const late = await openApp({ room, pid: "ccc", width: 390, height: 700, keepStorage: true });
     await eventually(() => late.letters.slice(0, 5) === "KATZE", { message: `Nachzügler: ${late.letters}` });
   });
