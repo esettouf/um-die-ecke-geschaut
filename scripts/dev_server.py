@@ -63,7 +63,7 @@ class DevServer(ThreadingHTTPServer):
         self.verbose = verbose
         self.reports = []
         self.report_event = threading.Event()
-        self.config_mode = "auto"  # "none": config.js ohne Datenbank ausliefern (Test-Hook)
+        self.config_mode = "mock" if test_hooks else "auto"
 
     def handle_error(self, request, client_address):
         if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
@@ -92,11 +92,9 @@ class DevHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Connection", "close")
         self.send_header("Cache-Control", "no-store")
         self._cors()
         self.end_headers()
-        self.close_connection = True
         if body and not head:
             self.wfile.write(body)
 
@@ -104,34 +102,10 @@ class DevHandler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(value, ensure_ascii=False))
 
     def _read_body(self):
-        if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
-            chunks = []
-            total = 0
-            while True:
-                line = self.rfile.readline()
-                if not line:
-                    raise RtdbError("Chunked-Anfrage wurde vorzeitig beendet.")
-                try:
-                    size = int(line.split(b";", 1)[0].strip(), 16)
-                except ValueError as exc:
-                    raise RtdbError("Ungueltige Chunk-Groesse.") from exc
-                if size == 0:
-                    while self.rfile.readline().strip():
-                        pass
-                    break
-                total += size
-                if total > MAX_BODY:
-                    raise RtdbError("Anfrage zu gross.")
-                chunk = self.rfile.read(size)
-                if len(chunk) != size or self.rfile.read(2) != b"\r\n":
-                    raise RtdbError("Chunked-Anfrage wurde vorzeitig beendet.")
-                chunks.append(chunk)
-            raw = b"".join(chunks)
-        else:
-            length = int(self.headers.get("Content-Length") or 0)
-            if length > MAX_BODY:
-                raise RtdbError("Anfrage zu gross.")
-            raw = self.rfile.read(length) if length else b""
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            raise RtdbError("Anfrage zu gross.")
+        raw = self.rfile.read(length) if length else b""
         return json.loads(raw.decode("utf-8")) if raw.strip() else None
 
     # --------------------------------------------------------------------- Routing
@@ -189,6 +163,8 @@ class DevHandler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), content_type, head)
 
     def _config_js(self, head):
+        if self.server.test_hooks and self.server.config_mode != "none":
+            return self._send(200, MOCK_CONFIG, MIME[".js"], head)
         if self.server.config_mode == "none":
             return self._send(200, "window.UM_ECKE_CONFIG = { databaseURL: null };\n", MIME[".js"], head)
         config = self.server.root / "config.js"
@@ -211,8 +187,8 @@ class DevHandler(BaseHTTPRequestHandler):
             return self._json(200, {"ok": True})
         if method == "POST" and path == "/__test/config":
             mode = (self._read_body() or {}).get("mode")
-            if mode not in ("auto", "none"):
-                return self._json(400, {"error": "mode muss auto oder none sein"})
+            if mode not in ("auto", "mock", "none"):
+                return self._json(400, {"error": "mode muss auto, mock oder none sein"})
             self.server.config_mode = mode
             return self._json(200, {"ok": True})
         if method == "GET" and path == "/__test/db/dump":
