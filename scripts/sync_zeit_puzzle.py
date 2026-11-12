@@ -351,6 +351,24 @@ def store_puzzles(puzzles: list, data_dir: Path, keep_samples: bool = False) -> 
 
     changed = []
     entries = {e["id"]: e for e in index.get("puzzles", [])}
+
+    # Alte App-Versionen hatten keine Wortpositionen/-laengen; solche Archive sind nicht spielbar.
+    for puzzle_id, entry in list(entries.items()):
+        if keep_samples and entry.get("sample"):
+            continue
+        file_name = entry.get("file", "")
+        if Path(file_name).name != file_name or not file_name.endswith(".json"):
+            entries.pop(puzzle_id)
+            changed.append(f"{file_name} (ungueltiger Indexeintrag)")
+            continue
+        file_path = data_dir / file_name
+        try:
+            validate_puzzle(json.loads(file_path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, TypeError, KeyError, SyncError):
+            entries.pop(puzzle_id)
+            file_path.unlink(missing_ok=True)
+            changed.append(f"{file_name} (veraltetes/ungueltiges Raetsel entfernt)")
+
     for puzzle in puzzles:
         entry = index_entry(puzzle)
         if write_if_changed(data_dir / entry["file"], dump_puzzle(puzzle)):
@@ -370,6 +388,11 @@ def store_puzzles(puzzles: list, data_dir: Path, keep_samples: bool = False) -> 
     )
     dated = [e for e in ordered if e.get("publishedAt")]
     new_index = {"current": (dated or ordered)[0]["id"], "puzzles": ordered}
+    listed_files = {entry["file"] for entry in ordered} | {"index.json"}
+    for file_path in data_dir.glob("*.json"):
+        if file_path.name not in listed_files:
+            file_path.unlink()
+            changed.append(f"{file_path.name} (nicht im Index, entfernt)")
     if write_if_changed(index_path, dump_json(new_index)):
         changed.append("index.json")
     return {"changed": changed, "current": new_index["current"]}
