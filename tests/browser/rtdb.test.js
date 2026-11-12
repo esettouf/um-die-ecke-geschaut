@@ -83,7 +83,7 @@ group("RtdbClient gegen den Mock-Server", () => {
 
     await eventually(() => trees.at(-1)?.cells?.c1?.l === "A", { message: "Schnappschuss fehlt" });
     assert.deepEqual(states.slice(0, 2), ["connecting", "online"]);
-    await writer.patch(`${path}/cells`, { c2: { l: "B", c: 1 } });
+    await writer.put(`${path}/cells/c2`, { l: "B", c: 1 });
     await eventually(() => trees.at(-1)?.cells?.c2?.l === "B", { message: "patch kam nicht an" });
     await writer.put(`${path}/cells/c1`, null);
     await eventually(() => trees.at(-1)?.cells?.c1 === undefined, { message: "Löschen kam nicht an" });
