@@ -1,0 +1,292 @@
+// Mehrspieler-Sitzung auf Basis von RtdbClient.
+//
+// Datenmodell (pro Raum und Rätsel):  rooms/<raum>/<rätsel>/
+//   cells/c<index>  = { l: "A", c: <Spielerfarbe> }   ein Eintrag pro Feld
+//   players/<id>    = { c: <Farbe>, s: <Cursor-Feld oder -1>, t: <Server-Zeit> }
+// Geschrieben wird immer nur das einzelne Feld (kein Überschreiben des ganzen Bretts),
+// damit gleichzeitiges Tippen mehrerer Spieler sich nicht gegenseitig löscht.
+
+export const PLAYER_COLORS = [
+  "#d9480f", "#1c7ed6", "#2f9e44", "#9c36b5", "#c2255c", "#0c8599", "#e67700", "#5f3dc4",
+];
+
+const HEARTBEAT_MS = 12_000;
+const PLAYER_TTL_MS = 40_000;
+const GUARD_MS = 1_500;
+const FLUSH_DELAY_MS = 40;
+const CURSOR_THROTTLE_MS = 300;
+const ROOM_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+/** Raumname -> sicherer Firebase-Schlüssel (a-z, 0-9, -, _). */
+export function sanitizeRoom(input) {
+  return String(input ?? "")
+    .toLowerCase()
+    .replace(/ä/g, "ae")
+    .replace(/ö/g, "oe")
+    .replace(/ü/g, "ue")
+    .replace(/ß/g, "ss")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/[^a-z0-9_-]/g, "")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32);
+}
+
+export function randomRoomCode(length = 6) {
+  const bytes = new Uint8Array(length);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => ROOM_ALPHABET[byte % ROOM_ALPHABET.length]).join("");
+}
+
+export function randomPlayerId() {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export const colorForPlayer = (playerId) =>
+  [...String(playerId)].reduce((sum, char) => sum + char.charCodeAt(0), 0) % PLAYER_COLORS.length;
+
+function parseCells(raw) {
+  const cells = new Map();
+  for (const [key, value] of Object.entries(raw ?? {})) {
+    const match = /^c(\d+)$/.exec(key);
+    const letter = value?.l;
+    if (!match || typeof letter !== "string" || letter.length !== 1) continue;
+    cells.set(Number(match[1]), { letter, color: Number.isInteger(value.c) ? value.c : 0 });
+  }
+  return cells;
+}
+
+function sameCells(a, b) {
+  if (a.size !== b.size) return false;
+  for (const [index, value] of a) {
+    const other = b.get(index);
+    if (!other || other.letter !== value.letter || other.color !== value.color) return false;
+  }
+  return true;
+}
+
+const samePlayers = (a, b) =>
+  a.length === b.length && a.every((p, i) => p.id === b[i].id && p.color === b[i].color && p.cursor === b[i].cursor);
+
+export class RoomSession {
+  /**
+   * @param {object} options
+   * @param {import("./rtdb.js").RtdbClient} options.db
+   * @param {string} options.room  bereits bereinigter Raumname
+   * @param {string} options.puzzleId
+   * @param {string} options.playerId
+   * @param {number} options.color  Index in PLAYER_COLORS
+   * @param {(cells: Map<number, {letter: string, color: number}>) => void} [options.onCells]
+   * @param {(players: Array<{id: string, color: number, cursor: number|null}>) => void} [options.onPlayers]
+   * @param {(status: "connecting"|"online"|"offline"|"denied") => void} [options.onStatus]
+   */
+  constructor({ db, room, puzzleId, playerId, color, onCells, onPlayers, onStatus, now }) {
+    this.db = db;
+    this.base = `rooms/${room}/${puzzleId}`;
+    this.playerId = playerId;
+    this.color = color;
+    this.onCells = onCells ?? (() => {});
+    this.onPlayers = onPlayers ?? (() => {});
+    this.onStatus = onStatus ?? (() => {});
+    this.now = now ?? (() => Date.now());
+
+    this.cells = new Map(); // Anzeige: Feld -> {letter, color}
+    this.players = [];
+    this.status = "connecting";
+
+    this.tree = {};
+    this.pending = new Map(); // noch nicht gesendete Änderungen
+    this.guard = new Map(); // Feld -> Zeitpunkt bis zu dem lokale Werte Vorrang haben
+    this.flushing = false;
+    this.failures = 0;
+    this.streamState = "connecting";
+    this.writeFailed = false;
+    this.cursor = null;
+    this.clockOffset = undefined;
+    this.ignoredOwnTime = null;
+    this.hasTree = false;
+    this.timers = new Set();
+    this.stopped = false;
+  }
+
+  start() {
+    this.listener = this.db.listen(this.base, {
+      onTree: (tree) => this.#onTree(tree),
+      onState: (state) => {
+        this.streamState = state;
+        if (state === "online") {
+          this.#heartbeat();
+          this.#scheduleFlush(0);
+        }
+        this.#publishStatus();
+      },
+    });
+    this.#every(HEARTBEAT_MS, () => this.#heartbeat());
+    this.#every(5_000, () => this.#refreshPlayers());
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const timer of this.timers) {
+      clearInterval(timer);
+      clearTimeout(timer);
+    }
+    this.listener?.stop();
+    this.db.remove(`${this.base}/players/${this.playerId}`, { keepalive: true }).catch(() => {});
+  }
+
+  reconnect(idleMs) {
+    this.listener?.reconnect(idleMs);
+  }
+
+  /** letter: "A".."Z" oder null/"" zum Löschen. */
+  setCell(index, letter) {
+    const value = letter ? { letter, color: this.color } : null;
+    if (value) this.cells.set(index, value);
+    else this.cells.delete(index);
+    this.pending.set(index, value);
+    this.guard.set(index, Infinity);
+    this.#scheduleFlush(FLUSH_DELAY_MS);
+  }
+
+  async clearAll() {
+    this.pending.clear();
+    this.guard.clear();
+    this.cells = new Map();
+    this.onCells(this.cells);
+    await this.db.remove(`${this.base}/cells`);
+  }
+
+  setCursor(index) {
+    if (index === this.cursor) return;
+    this.cursor = index;
+    if (this.cursorTimer) return;
+    this.cursorTimer = setTimeout(() => {
+      this.cursorTimer = null;
+      this.#heartbeat();
+    }, CURSOR_THROTTLE_MS);
+    this.timers.add(this.cursorTimer);
+  }
+
+  // ------------------------------------------------------------------ intern
+  #every(ms, callback) {
+    this.timers.add(setInterval(callback, ms));
+  }
+
+  #publishStatus() {
+    const status =
+      this.streamState === "denied" ? "denied" : this.streamState !== "online" ? this.streamState : this.writeFailed ? "offline" : "online";
+    if (status !== this.status) {
+      this.status = status;
+      this.onStatus(status);
+    }
+  }
+
+  #onTree(tree) {
+    this.tree = tree ?? {};
+    if (!this.hasTree) {
+      this.hasTree = true;
+      const own = this.tree.players?.[this.playerId];
+      this.ignoredOwnTime = Number.isFinite(own?.t) ? own.t : null; // Rest einer früheren Sitzung
+    }
+    this.#mergeCells();
+    this.#refreshPlayers();
+  }
+
+  #mergeCells() {
+    const next = parseCells(this.tree.cells);
+    const time = this.now();
+    for (const [index, until] of this.guard) {
+      if (until <= time && !this.pending.has(index)) this.guard.delete(index);
+    }
+    for (const index of new Set([...this.pending.keys(), ...this.guard.keys()])) {
+      const local = this.cells.get(index);
+      if (local) next.set(index, local);
+      else next.delete(index);
+    }
+    if (!sameCells(this.cells, next)) {
+      this.cells = next;
+      this.onCells(next);
+    }
+    this.#armGuardTimer();
+  }
+
+  /** Nach Ablauf der Schutzzeit erneut zusammenführen, sonst bliebe ein veränderter Fremdwert unsichtbar. */
+  #armGuardTimer() {
+    const expiries = [...this.guard.values()].filter(Number.isFinite);
+    clearTimeout(this.guardTimer);
+    this.timers.delete(this.guardTimer);
+    if (this.stopped || expiries.length === 0) return;
+    this.guardTimer = setTimeout(() => this.#mergeCells(), Math.max(0, Math.min(...expiries) - this.now()) + 20);
+    this.timers.add(this.guardTimer);
+  }
+
+  #scheduleFlush(delay) {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = setTimeout(() => this.#flush(), delay);
+    this.timers.add(this.flushTimer);
+  }
+
+  async #flush() {
+    if (this.stopped || this.flushing || this.pending.size === 0) return;
+    this.flushing = true;
+    const batch = this.pending;
+    this.pending = new Map();
+    const body = {};
+    for (const [index, value] of batch) body[`c${index}`] = value ? { l: value.letter, c: value.color } : null;
+    try {
+      await this.db.patch(`${this.base}/cells`, body);
+      const until = this.now() + GUARD_MS;
+      for (const index of batch.keys()) if (!this.pending.has(index)) this.guard.set(index, until);
+      this.failures = 0;
+      this.writeFailed = false;
+      this.#armGuardTimer();
+    } catch {
+      for (const [index, value] of batch) if (!this.pending.has(index)) this.pending.set(index, value);
+      this.failures += 1;
+      this.writeFailed = true;
+      this.#scheduleFlush(Math.min(10_000, 1_000 * 2 ** this.failures));
+    }
+    this.flushing = false;
+    this.#publishStatus();
+    if (!this.writeFailed && this.pending.size) this.#scheduleFlush(0);
+  }
+
+  #heartbeat() {
+    if (this.stopped) return;
+    this.db
+      .put(`${this.base}/players/${this.playerId}`, { c: this.color, s: this.cursor ?? -1, t: { ".sv": "timestamp" } })
+      .catch(() => {});
+  }
+
+  #refreshPlayers() {
+    if (!this.hasTree) return;
+    const records = this.tree.players ?? {};
+    const own = records[this.playerId];
+    if (Number.isFinite(own?.t) && own.t !== this.ignoredOwnTime && own.t !== this.lastOwnTime) {
+      this.lastOwnTime = own.t;
+      this.clockOffset = own.t - this.now(); // Serverzeit - Gerätezeit
+    }
+
+    const serverNow = this.now() + (this.clockOffset ?? 0);
+    const list = [];
+    for (const [id, record] of Object.entries(records)) {
+      if (id === this.playerId || !Number.isFinite(record?.t)) continue;
+      if (this.clockOffset !== undefined && serverNow - record.t > PLAYER_TTL_MS) continue;
+      list.push({
+        id,
+        color: Number.isInteger(record.c) ? record.c : 0,
+        cursor: Number.isInteger(record.s) && record.s >= 0 ? record.s : null,
+      });
+    }
+    list.sort((a, b) => a.id.localeCompare(b.id));
+    if (!samePlayers(this.players, list)) {
+      this.players = list;
+      this.onPlayers(list);
+    }
+  }
+}

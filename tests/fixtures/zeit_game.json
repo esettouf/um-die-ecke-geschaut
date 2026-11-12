@@ -1,0 +1,18 @@
+{
+  "id": 9003,
+  "name": "Um die Ecke gedacht\n2999",
+  "gameNr": "2999",
+  "isContest": false,
+  "releaseDate": "2026-11-10T23:00:00.000Z",
+  "additionalInfo": "<br> Testdaten, keine echten ZEIT-Inhalte",
+  "questions": [
+    { "id": 1, "game_id": 9003, "nr": 1, "question": "Schnurrendes Haustier\nmit Samtpfoten", "answer": "KATZE", "xc": 1, "yc": 1, "direction": "h", "description": "KATZE", "length": 5 },
+    { "id": 2, "game_id": 9003, "nr": 2, "question": "Vierrädriges Fortbewegungsmittel", "answer": "AUTO", "xc": 2, "yc": 1, "direction": "v", "description": "AUTO", "length": 4 },
+    { "id": 3, "game_id": 9003, "nr": 3, "question": "Gefrorenes Wasser", "answer": "EIS", "xc": 5, "yc": 1, "direction": "v", "description": "EIS", "length": 3 },
+    { "id": 4, "game_id": 9003, "nr": 4, "question": "Kartenwerk in Buchform", "answer": "ATLAS", "xc": 1, "yc": 3, "direction": "h", "description": "ATLAS", "length": 5 },
+    { "id": 5, "game_id": 9003, "nr": 5, "question": "Fragewort: … oder nicht?", "answer": "OB", "xc": 6, "yc": 3, "direction": "h", "description": "OB", "length": 2 },
+    { "id": 6, "game_id": 9003, "nr": 5, "question": "Hier wird das Brot gebacken", "answer": "OFEN", "xc": 6, "yc": 3, "direction": "v", "description": "OFEN", "length": 4 },
+    { "id": 7, "game_id": 9003, "nr": 6, "question": "Ort zum Planschen", "answer": "BAD", "xc": 7, "yc": 3, "direction": "v", "description": "BAD", "length": 3 },
+    { "id": 8, "game_id": 9003, "nr": 7, "question": "Ziel beim Fußball", "answer": "TOR", "xc": 1, "yc": 4, "direction": "h", "description": "TOR", "length": 3 }
+  ]
+}

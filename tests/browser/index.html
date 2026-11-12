@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Browser-Tests</title>
+    <style>
+      body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; }
+      pre { white-space: pre-wrap; margin: 0; }
+      .pass { color: #1a7f37; }
+      .fail { color: #cf222e; font-weight: 700; }
+      #summary { font-weight: 700; margin: 12px 0; }
+      #frames { display: flex; flex-wrap: wrap; align-items: flex-start; }
+    </style>
+  </head>
+  <body>
+    <h1>Browser-Tests</h1>
+    <div id="summary">läuft …</div>
+    <pre id="out"></pre>
+    <div id="frames"></div>
+    <script type="module" src="run.js"></script>
+  </body>
+</html>

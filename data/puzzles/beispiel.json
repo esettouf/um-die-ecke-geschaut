@@ -1,0 +1,59 @@
+{
+  "id": "beispiel",
+  "number": null,
+  "title": "Beispielrätsel",
+  "sample": true,
+  "width": 15,
+  "height": 12,
+  "cells": [
+    {"block": true}, {"number": 1}, {}, {}, {}, {}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"number": 2}, {"block": true}, {"block": true},
+    {"block": true}, {}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"number": 3}, {"block": true}, {"block": true}, {"number": 4}, {"block": true}, {}, {"block": true}, {"block": true},
+    {"block": true}, {"number": 5}, {}, {}, {}, {}, {}, {}, {"block": true}, {"block": true}, {}, {"block": true}, {}, {"block": true}, {"number": 6},
+    {"block": true}, {}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {}, {"block": true}, {"number": 7}, {}, {}, {}, {}, {},
+    {"number": 8}, {}, {}, {}, {}, {"block": true}, {"block": true}, {}, {"block": true}, {"block": true}, {}, {"block": true}, {}, {"block": true}, {},
+    {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"number": 9}, {"block": true}, {}, {"block": true}, {"block": true}, {}, {"block": true}, {}, {"block": true}, {},
+    {"block": true}, {"block": true}, {"number": 10}, {}, {}, {}, {}, {}, {}, {}, {}, {"number": 11}, {"block": true}, {"block": true}, {},
+    {"block": true}, {"number": 12}, {"block": true}, {"block": true}, {"block": true}, {}, {"block": true}, {}, {"block": true}, {"block": true}, {"block": true}, {}, {"block": true}, {"block": true}, {},
+    {"number": 13}, {}, {}, {"number": 14}, {"block": true}, {}, {"block": true}, {"block": true}, {"number": 15}, {}, {}, {}, {"block": true}, {"number": 16}, {"block": true},
+    {"block": true}, {}, {"block": true}, {}, {"block": true}, {}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {}, {"block": true}, {}, {"block": true},
+    {"block": true}, {"block": true}, {"number": 17}, {}, {}, {}, {}, {}, {}, {"block": true}, {"number": 18}, {}, {}, {}, {},
+    {"block": true}, {"block": true}, {"block": true}, {}, {"block": true}, {}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {"block": true}, {}, {"block": true}
+  ],
+  "solution": [
+    "", "R", "H", "E", "I", "N", "", "", "", "", "", "", "S", "", "",
+    "", "E", "", "", "", "", "", "F", "", "", "K", "", "C", "", "",
+    "", "G", "I", "T", "A", "R", "R", "E", "", "", "I", "", "H", "", "B",
+    "", "E", "", "", "", "", "", "N", "", "O", "R", "A", "N", "G", "E",
+    "I", "N", "S", "E", "L", "", "", "S", "", "", "C", "", "E", "", "R",
+    "", "", "", "", "", "K", "", "T", "", "", "H", "", "E", "", "L",
+    "", "", "S", "C", "H", "L", "U", "E", "S", "S", "E", "L", "", "", "I",
+    "", "Z", "", "", "", "A", "", "R", "", "", "", "A", "", "", "N",
+    "H", "U", "N", "D", "", "V", "", "", "B", "A", "U", "M", "", "W", "",
+    "", "G", "", "O", "", "I", "", "", "", "", "", "P", "", "I", "",
+    "", "", "B", "R", "U", "E", "C", "K", "E", "", "S", "E", "G", "E", "L",
+    "", "", "", "F", "", "R", "", "", "", "", "", "", "", "N", ""
+  ],
+  "across": [
+    {"number": 1, "clue": "Fluss durch Köln und Bonn", "x": 1, "y": 0, "length": 5},
+    {"number": 5, "clue": "Saiteninstrument zum Zupfen", "x": 1, "y": 2, "length": 7},
+    {"number": 7, "clue": "Südfrucht und Farbe", "x": 9, "y": 3, "length": 6},
+    {"number": 8, "clue": "Ringsum von Wasser umgeben", "x": 0, "y": 4, "length": 5},
+    {"number": 10, "clue": "Öffnet die Tür", "x": 2, "y": 6, "length": 10},
+    {"number": 13, "clue": "Treuer Begleiter auf vier Pfoten", "x": 0, "y": 8, "length": 4},
+    {"number": 15, "clue": "Hat Wurzeln, Stamm und Krone", "x": 8, "y": 8, "length": 4},
+    {"number": 17, "clue": "Verbindet zwei Ufer", "x": 2, "y": 10, "length": 7},
+    {"number": 18, "clue": "Fängt den Wind am Boot", "x": 10, "y": 10, "length": 5}
+  ],
+  "down": [
+    {"number": 1, "clue": "Fällt in Tropfen", "x": 1, "y": 0, "length": 5},
+    {"number": 2, "clue": "Weiße Winterpracht", "x": 12, "y": 0, "length": 6},
+    {"number": 3, "clue": "Lässt Licht ins Zimmer", "x": 7, "y": 1, "length": 7},
+    {"number": 4, "clue": "Gotteshaus mit Turm", "x": 10, "y": 1, "length": 6},
+    {"number": 6, "clue": "Hauptstadt Deutschlands", "x": 14, "y": 2, "length": 6},
+    {"number": 9, "clue": "Tasteninstrument mit Pedalen", "x": 5, "y": 5, "length": 7},
+    {"number": 11, "clue": "Spendet abends Licht", "x": 11, "y": 6, "length": 5},
+    {"number": 12, "clue": "Fährt auf Schienen", "x": 1, "y": 7, "length": 3},
+    {"number": 14, "clue": "Kleiner als eine Stadt", "x": 3, "y": 8, "length": 4},
+    {"number": 16, "clue": "Walzerstadt an der Donau", "x": 13, "y": 8, "length": 4}
+  ]
+}

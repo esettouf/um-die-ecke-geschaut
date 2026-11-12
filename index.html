@@ -2,71 +2,151 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f3d3a" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="Kreuzworträtsel „Um die Ecke gedacht“ – mobil, mit Speicherstand und gemeinsam spielbar." />
     <title>Um die Ecke geschaut</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
-    <main class="app">
-      <header>
-        <h1>Um die Ecke geschaut</h1>
-        <p>Kreuzworträtsel „Um die Ecke gedacht“ – mobil, speicherbar und optional gemeinsam spielbar.</p>
+    <div class="app" id="app">
+      <header class="topbar">
+        <div class="brand">
+          <h1>Um die Ecke <span>geschaut</span></h1>
+          <p id="puzzleTitle" class="subtitle">Lade Rätsel …</p>
+        </div>
+        <div class="seg" role="group" aria-label="Spielmodus">
+          <button type="button" class="mode-btn" data-mode="single" aria-pressed="true">Allein</button>
+          <button type="button" class="mode-btn" data-mode="multi" aria-pressed="false">Gemeinsam</button>
+        </div>
       </header>
 
-      <section class="panel controls" aria-label="Spielsteuerung">
-        <label>
-          Rätsel auswählen
-          <select id="puzzleSelect"></select>
-        </label>
+      <noscript><p class="notice">Diese Seite braucht JavaScript.</p></noscript>
+      <div id="errorBox" class="notice notice-error" role="alert" hidden>
+        <span id="errorText"></span>
+        <button type="button" id="retryBtn" class="btn btn-small">Neu laden</button>
+      </div>
 
-        <fieldset>
-          <legend>Modus</legend>
-          <label><input type="radio" name="mode" value="single" checked /> Singleplayer</label>
-          <label><input type="radio" name="mode" value="multi" /> Multiplayer</label>
-        </fieldset>
+      <div class="picker">
+        <label for="puzzleSelect">Rätsel</label>
+        <select id="puzzleSelect" aria-label="Rätsel auswählen"></select>
+      </div>
 
-        <label id="roomWrap" class="hidden">
-          Multiplayer-Raum
-          <input id="roomInput" type="text" placeholder="z. B. familie-sonntag" autocomplete="off" />
-        </label>
-
-        <div class="buttons">
-          <button id="saveBtn" type="button">Speichern</button>
-          <button id="resetBtn" type="button">Zurücksetzen</button>
-          <button id="checkBtn" type="button">Lösung prüfen</button>
+      <section id="roomPanel" class="room" aria-label="Gemeinsam spielen" hidden>
+        <div class="room-row">
+          <label class="room-field" for="roomInput">Raum</label>
+          <input id="roomInput" type="text" inputmode="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="z. B. familie-sonntag" />
+          <button type="button" id="roomJoinBtn" class="btn btn-small">Beitreten</button>
         </div>
-
-        <p id="status" role="status" aria-live="polite"></p>
-      </section>
-
-      <section class="panel howto" aria-label="So benutzt du die Seite">
-        <h2>So benutzt du die Seite</h2>
-        <ol>
-          <li>Wähle oben ein Rätsel (das aktuelle Wochenrätsel ist vorausgewählt).</li>
-          <li>Tippe Buchstaben in die angezeigten Felder.</li>
-          <li>Mit <strong>Speichern</strong> sicherst du deinen Stand auf deinem Gerät.</li>
-          <li>Im <strong>Multiplayer</strong> nutzen alle denselben Raum-Namen und sehen Eingaben live.</li>
-          <li>Mit <strong>Lösung prüfen</strong> siehst du, ob alle Buchstaben korrekt sind.</li>
-        </ol>
-      </section>
-
-      <section class="panel">
-        <div id="grid" class="grid" aria-label="Kreuzworträtsel"></div>
-      </section>
-
-      <section class="panel clues" aria-label="Hinweise">
-        <div>
-          <h2>Waagrecht</h2>
-          <ol id="acrossClues"></ol>
-        </div>
-        <div>
-          <h2>Senkrecht</h2>
-          <ol id="downClues"></ol>
+        <div class="room-row room-meta">
+          <span id="roomStatus" class="pill" data-state="connecting" role="status">Verbinde …</span>
+          <span id="players" class="players" aria-label="Mitspieler"></span>
+          <span class="spacer"></span>
+          <button type="button" id="roomNewBtn" class="btn btn-small btn-quiet">Neuer Raum</button>
+          <button type="button" id="roomShareBtn" class="btn btn-small">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" /></svg>
+            Link teilen
+          </button>
         </div>
       </section>
-    </main>
+
+      <main class="stage">
+        <section class="board" aria-label="Kreuzworträtsel">
+          <div class="board-head">
+            <div class="progress">
+              <div class="progress-track" role="progressbar" aria-label="Fortschritt" aria-valuemin="0" aria-valuenow="0" aria-valuemax="0"><span id="progressBar"></span></div>
+              <span id="progressText" class="progress-text">0 / 0</span>
+            </div>
+            <div class="tools">
+              <button type="button" id="zoomBtn" class="icon-btn" aria-label="Gitter vergrößern" title="Gitter vergrößern" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5M11 8v6M8 11h6" /></svg>
+              </button>
+              <button type="button" id="kbBtn" class="icon-btn" aria-label="Bildschirmtastatur" title="Bildschirmtastatur" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2" /><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10" /></svg>
+              </button>
+            </div>
+          </div>
+
+          <div id="gridWrap" class="grid-wrap">
+            <div id="grid" class="grid" role="grid" aria-label="Rätselgitter"></div>
+          </div>
+
+          <div id="banner" class="banner" role="status" hidden>
+            <strong>Geschafft!</strong> Alle Felder sind richtig gelöst.
+          </div>
+
+          <div class="actions">
+            <button type="button" id="checkBtn" class="btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+              Prüfen
+            </button>
+            <button type="button" id="hintBtn" class="btn">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></svg>
+              Tipp
+            </button>
+            <button type="button" id="resetBtn" class="btn btn-quiet">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v6h6" /><path d="M5.6 15a8 8 0 1 0 1.5-8.3L4 10" /></svg>
+              Leeren
+            </button>
+          </div>
+        </section>
+
+        <aside class="lists" aria-label="Hinweise">
+          <section class="clue-list">
+            <h2>Waagerecht</h2>
+            <ol id="acrossClues"></ol>
+          </section>
+          <section class="clue-list">
+            <h2>Senkrecht</h2>
+            <ol id="downClues"></ol>
+          </section>
+        </aside>
+      </main>
+
+      <div class="dock">
+        <div class="clue-bar">
+          <button type="button" id="prevClue" class="icon-btn" aria-label="Vorheriger Hinweis">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          </button>
+          <div class="clue-now" aria-live="polite">
+            <span id="clueTag" class="clue-tag"></span>
+            <span id="clueText" class="clue-text">Tippe ein Feld an</span>
+          </div>
+          <button type="button" id="nextClue" class="icon-btn" aria-label="Nächster Hinweis">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+        </div>
+        <div id="keyboard" class="keyboard" aria-label="Bildschirmtastatur"></div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <dialog id="confirmDialog" class="dialog">
+      <form method="dialog">
+        <p id="confirmText"></p>
+        <menu>
+          <button type="submit" value="cancel" class="btn btn-quiet">Abbrechen</button>
+          <button type="submit" value="ok" id="confirmOk" class="btn btn-danger">OK</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <dialog id="setupDialog" class="dialog">
+      <form method="dialog">
+        <h2>Gemeinsam spielen ist noch nicht eingerichtet</h2>
+        <p>
+          Dafür braucht die Seite eine kleine Online-Datenbank (Firebase Realtime Database, kostenlos).
+          Trage deren Adresse in <code>config.js</code> ein – Schritt für Schritt im README unter
+          „Multiplayer einrichten“. Allein spielen funktioniert ohne.
+        </p>
+        <menu><button type="submit" class="btn">Verstanden</button></menu>
+      </form>
+    </dialog>
 
     <script src="config.js"></script>
-    <script type="module" src="app.js"></script>
+    <script type="module" src="js/app.js"></script>
   </body>
 </html>
