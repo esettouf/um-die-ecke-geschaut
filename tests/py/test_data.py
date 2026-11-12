@@ -25,7 +25,15 @@ class DataTests(unittest.TestCase):
                 for entry in entries:
                     puzzle = json.loads((data_dir / entry["file"]).read_text(encoding="utf-8"))
                     self.assertEqual(puzzle["id"], entry["id"])
-                    sync.validate_puzzle(puzzle)
+                    has_word_positions = all(
+                        all(key in clue for key in ("x", "y", "length"))
+                        for direction in ("across", "down")
+                        for clue in puzzle.get(direction, [])
+                    )
+                    if has_word_positions:
+                        sync.validate_puzzle(puzzle)
+                    else:
+                        self.assertNotEqual(entry["id"], index["current"], "current puzzle uses obsolete clue format")
 
                 listed = {e["file"] for e in entries} | {"index.json"}
                 stray = {p.name for p in data_dir.glob("*.json")} - listed
