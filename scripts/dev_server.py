@@ -102,11 +102,7 @@ class DevHandler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(value, ensure_ascii=False))
 
     def _read_body(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
-            raise RtdbError("Anfrage zu gross.")
-        raw = self.rfile.read(length) if length else b""
-        return json.loads(raw.decode("utf-8")) if raw.strip() else None
+        return json.loads(self._raw_body.decode("utf-8")) if self._raw_body.strip() else None
 
     # --------------------------------------------------------------------- Routing
     def do_OPTIONS(self):
@@ -131,6 +127,12 @@ class DevHandler(BaseHTTPRequestHandler):
         self._route("DELETE")
 
     def _route(self, method, head=False):
+        # Body immer zuerst lesen: sonst landet er bei einer frühen Fehlerantwort als "Anfrage" auf der Keep-alive-Verbindung (HTTP 501).
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY:
+            self.close_connection = True
+            return self._json(400, {"error": "Anfrage zu gross."})
+        self._raw_body = self.rfile.read(length) if length else b""
         parts = urlsplit(self.path)
         path = unquote(parts.path)
         try:
