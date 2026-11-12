@@ -111,6 +111,18 @@ class HttpTests(unittest.TestCase):
         status, _, _ = self.request("PATCH", "/__rtdb/a.json", [1, 2])
         self.assertEqual(status, 400)
 
+    def test_rejected_request_does_not_break_the_connection(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("PUT", "/__rtdb/a.b.json", body="12345")
+        first = conn.getresponse()
+        first.read()
+        self.assertEqual(first.status, 400)
+        conn.request("GET", "/__rtdb/x.json")
+        second = conn.getresponse()
+        second.read()
+        conn.close()
+        self.assertEqual(second.status, 200)
+
     def test_cors_preflight(self):
         status, headers, _ = self.request("OPTIONS", "/__rtdb/x.json", headers={"Origin": "https://example.org"})
         self.assertEqual(status, 204)
