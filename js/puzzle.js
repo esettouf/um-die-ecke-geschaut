@@ -132,6 +132,22 @@ export function checkBoard(model, board) {
   };
 }
 
+const BERLIN_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** Kalendertag JJJJ-MM-TT in Berlin (die ZEIT veröffentlicht mittwochs um 0 Uhr Berliner Zeit). */
+function berlinDay(date) {
+  const parts = Object.fromEntries(BERLIN_DAY.formatToParts(date).map(({ type, value }) => [type, value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+/** Prüfen und Tipp gibt es erst eine Woche nach Erscheinen: liefert den ersten freien Tag (JJJJ-MM-TT) oder null. */
+export function helpLockedUntil(puzzle, now = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(puzzle?.publishedAt ?? "")) return null;
+  const [year, month, day] = puzzle.publishedAt.split("-").map(Number);
+  const unlock = new Date(Date.UTC(year, month - 1, day + 7)).toISOString().slice(0, 10);
+  return berlinDay(now) < unlock ? unlock : null;
+}
+
 /** Dünn besetztes Objekt {index: Buchstabe} für localStorage. */
 export function boardToObject(board) {
   const out = {};

@@ -1,8 +1,9 @@
 import {
   adjacentWord, boardFromObject, boardToObject, buildModel, checkBoard, emptyBoard, firstEmptyCell,
-  hasBothWords, isWordFilled, lettersFromText, neighbor, other, resolveDirection, stepInWord, wordAt,
+  hasBothWords, helpLockedUntil, isWordFilled, lettersFromText, neighbor, other, resolveDirection, stepInWord, wordAt,
 } from "./puzzle.js";
 import { RtdbClient } from "./rtdb.js";
+import { ActiveClock, formatDuration } from "./clock.js";
 import {
   PLAYER_COLORS, RoomSession, colorForPlayer, randomPlayerId, randomRoomCode, sanitizeRoom,
 } from "./room.js";
@@ -10,10 +11,10 @@ import {
 const $ = (id) => document.getElementById(id);
 const els = Object.fromEntries(
   [
-    "app", "puzzleTitle", "puzzleSelect", "roomPanel", "roomInput", "roomJoinBtn", "roomNewBtn", "roomShareBtn",
-    "roomStatus", "players", "grid", "gridWrap", "progressBar", "progressText", "banner", "checkBtn", "hintBtn",
-    "resetBtn", "zoomBtn", "kbBtn", "acrossClues", "downClues", "prevClue", "nextClue", "clueTag", "clueText",
-    "keyboard", "toast", "confirmDialog", "confirmText", "confirmOk", "setupDialog", "errorBox", "errorText", "retryBtn",
+    "app", "puzzleSelect", "roomPanel", "roomInput", "roomJoinBtn", "roomNewBtn", "roomShareBtn",
+    "roomStatus", "players", "grid", "gridWrap", "progressBar", "progressText", "timer", "banner", "bannerTime", "checkBtn", "checkLabel",
+    "hintBtn", "zoomBtn", "kbBtn", "acrossClues", "downClues", "prevClue", "nextClue", "clueTag", "clueText",
+    "keyboard", "toast", "setupDialog", "errorBox", "errorText", "retryBtn",
   ].map((id) => [id, $(id)]),
 );
 
@@ -45,6 +46,9 @@ const params = new URLSearchParams(location.search);
 // ?data=ordner/ lädt Rätsel aus einem anderen Ordner (nur für Tests)
 const dataParam = params.get("data") ?? "";
 const dataBase = /^[\w./-]+$/.test(dataParam) && !dataParam.includes("..") ? dataParam.replace(/\/?$/, "/") : "data/puzzles/";
+// ?now=2026-11-20T12:00:00Z überschreibt die Uhrzeit (nur für Tests)
+const fakeNow = new Date(params.get("now") ?? NaN);
+const currentTime = () => (Number.isNaN(fakeNow.getTime()) ? new Date() : fakeNow);
 const prefs = store.get(PREFS_KEY) ?? {};
 const savePrefs = () => store.set(PREFS_KEY, prefs);
 // Spieler-ID pro Tab (sessionStorage): zwei Tabs im selben Browser zählen als zwei Spieler.
@@ -85,6 +89,11 @@ const state = {
   zoom: Math.min(prefs.zoom ?? 0, ZOOM_LEVELS.length - 1),
   keyboard: prefs.keyboard ?? matchMedia("(pointer: coarse)").matches,
   solvedShown: false,
+  solved: false,
+  complete: false,
+  clock: null, // Allein: Stoppuhr, die nur bei sichtbarer Seite läuft
+  timer: { start: null, finish: null, denied: false }, // Gemeinsam: Serverzeiten der Raumuhr
+  timerDeniedShown: false,
   saveTimer: null,
 };
 
@@ -103,17 +112,6 @@ async function fetchJson(path) {
   const response = await fetch(new URL(path, document.baseURI), { cache: "no-cache" });
   if (!response.ok) throw new Error(`${path}: HTTP ${response.status}`);
   return response.json();
-}
-
-function confirmAction(text, okLabel) {
-  if (typeof els.confirmDialog.showModal !== "function") return Promise.resolve(window.confirm(text));
-  els.confirmText.textContent = text;
-  els.confirmOk.textContent = okLabel;
-  els.confirmDialog.returnValue = "cancel";
-  return new Promise((resolve) => {
-    els.confirmDialog.addEventListener("close", () => resolve(els.confirmDialog.returnValue === "ok"), { once: true });
-    els.confirmDialog.showModal();
-  });
 }
 
 const activeWord = () => (state.sel.index === null ? null : wordAt(state.model, state.sel.index, state.sel.dir));
@@ -207,6 +205,7 @@ function paintAll() {
       `Zeile ${cell.y + 1}, Spalte ${cell.x + 1}${cell.number ? `, Nummer ${cell.number}` : ""}, ${letter || "leer"}`,
     );
   }
+  els.checkLabel.textContent = state.wrong.size ? "Ausblenden" : "Prüfen";
 }
 
 function renderClueBar() {
@@ -252,11 +251,39 @@ function renderProgress() {
     state.solvedShown = false;
     els.banner.hidden = true;
   }
+  state.solved = result.solved;
+  state.complete = result.complete;
 }
 
 function afterChange() {
   renderProgress();
+  renderHelpLock();
   renderClueBar();
+  if (state.mode === "multi") state.session?.syncTimer({ started: state.board.some(Boolean), solved: state.solved });
+  renderTimer();
+}
+
+// ------------------------------------------------------------------------------ Spielzeit
+function clockRunning() {
+  return state.mode === "single" && !state.solved && document.visibilityState === "visible" && state.board.some(Boolean);
+}
+
+/** Bisherige Spielzeit in ms; null, wenn die gemeinsame Uhr nicht verfügbar ist. */
+function elapsedMs() {
+  if (state.mode === "single") return state.clock?.tick(clockRunning()) ?? 0;
+  const { start, finish, denied } = state.timer;
+  if (denied) return null;
+  if (start === null) return 0;
+  return Math.max(0, (finish ?? state.session?.serverNow() ?? Date.now()) - start);
+}
+
+function renderTimer() {
+  if (!state.model) return;
+  const ms = elapsedMs();
+  const text = ms === null ? "–:–" : formatDuration(ms);
+  els.timer.textContent = text;
+  els.timer.classList.toggle("is-stopped", state.solved);
+  els.bannerTime.textContent = state.solved && ms !== null ? ` in ${text}` : "";
 }
 
 function renderModeUi() {
@@ -302,6 +329,37 @@ function renderKeyboardToggle() {
 function renderZoom() {
   els.gridWrap.style.setProperty("--zoom", String(ZOOM_LEVELS[state.zoom]));
   els.zoomBtn.setAttribute("aria-pressed", String(state.zoom > 0));
+}
+
+const formatDay = (day) => day.split("-").reverse().join(".");
+
+/** Tipp ist eine Woche gesperrt, Prüfen ebenso, außer alle Felder sind ausgefüllt (oder es stehen noch Markierungen zum Ausblenden). */
+function renderHelpLock() {
+  const until = helpLockedUntil(state.puzzle, currentTime());
+  const day = until ? formatDay(until) : "";
+  const checkLocked = Boolean(until) && !state.complete && state.wrong.size === 0;
+  setLocked(els.checkBtn, checkLocked, `Ab dem ${day} oder sobald alle Felder ausgefüllt sind`);
+  setLocked(els.hintBtn, Boolean(until), `Ab dem ${day} verfügbar`);
+  return until;
+}
+
+// aria-disabled statt disabled, damit ein Tipp auf dem Handy erklärt, warum der Knopf gesperrt ist
+function setLocked(button, locked, title) {
+  if (locked) button.setAttribute("aria-disabled", "true");
+  else button.removeAttribute("aria-disabled");
+  button.title = locked ? title : "";
+}
+
+function helpBlocked(kind) {
+  const until = renderHelpLock();
+  const blocked = Boolean(until) && (kind === "hint" || !state.complete);
+  if (blocked) {
+    const day = formatDay(until);
+    toast(kind === "check"
+      ? `Prüfen gibt es ab dem ${day} oder sobald alle Felder ausgefüllt sind.`
+      : `Tipp gibt es erst ab dem ${day}, eine Woche nach Erscheinen.`);
+  }
+  return blocked;
 }
 
 // ----------------------------------------------------------------------------- Auswahl
@@ -423,6 +481,13 @@ function makeKey(label, value, extraClass = "", ariaLabel = "") {
 
 // ------------------------------------------------------------------------------ Aktionen
 function checkSolution() {
+  if (state.wrong.size) {
+    state.wrong = new Set();
+    paintAll();
+    renderHelpLock();
+    return;
+  }
+  if (helpBlocked("check")) return;
   const result = checkBoard(state.model, state.board);
   if (!state.model.hasSolution) {
     toast("Für dieses Rätsel gibt es keine Lösung zum Prüfen.");
@@ -436,35 +501,12 @@ function checkSolution() {
 }
 
 function giveHint() {
+  if (helpBlocked("hint")) return;
   const index = state.sel.index;
   if (index === null || !state.model.hasSolution) return;
   setLetter(index, state.model.cells[index].solution);
   const next = activeWord() ? stepInWord(activeWord(), index, 1) : null;
   if (next !== null) select(next);
-}
-
-async function resetBoard() {
-  const multi = state.mode === "multi";
-  const ok = await confirmAction(
-    multi ? "Alle Eingaben für alle Mitspieler in diesem Raum löschen?" : "Alle Eingaben für dieses Rätsel löschen?",
-    "Ja, leeren",
-  );
-  if (!ok) return;
-  state.board = emptyBoard(state.model);
-  state.authors = [];
-  state.wrong = new Set();
-  if (multi) {
-    try {
-      await state.session?.clearAll();
-    } catch {
-      toast("Konnte den Raum nicht leeren (offline?).");
-    }
-  } else {
-    saveNow();
-  }
-  paintAll();
-  afterChange();
-  toast("Zurückgesetzt.");
 }
 
 function scheduleSave() {
@@ -475,7 +517,9 @@ function scheduleSave() {
 function saveNow() {
   clearTimeout(state.saveTimer);
   state.saveTimer = null;
-  if (state.mode === "single" && state.puzzle) store.set(singleKey(state.puzzle.id), { cells: boardToObject(state.board) });
+  if (state.mode === "single" && state.puzzle) {
+    store.set(singleKey(state.puzzle.id), { cells: boardToObject(state.board), ms: Math.round(elapsedMs()) });
+  }
 }
 
 function legacyRoomBoard(puzzleId, room) {
@@ -547,6 +591,7 @@ function startSession() {
   state.authors = [];
   state.wrong = new Set();
   state.status = "connecting";
+  state.timer = { start: null, finish: null, denied: false };
   // Alte Eingaben nur einmal pro Gerät und Raum übernehmen, sonst kämen sie nach einem Zurücksetzen wieder.
   const migratedKey = `udeg:v2:room-migrated:${state.room}:${state.puzzle.id}`;
   const migrateLegacy = !store.get(migratedKey);
@@ -562,6 +607,14 @@ function startSession() {
     legacyBoard: legacyRoomBoard(state.puzzle.id, state.room)
       ?? legacyRoomBoard(state.puzzle.releaseDate?.slice(0, 10), state.room),
     onCells: applyRemoteCells,
+    onTimer: (timer) => {
+      state.timer = timer;
+      if (timer.denied && !state.timerDeniedShown) {
+        state.timerDeniedShown = true;
+        toast("Die gemeinsame Uhr braucht die aktualisierten Firebase-Regeln (siehe README).", 6000);
+      }
+      renderTimer();
+    },
     onPlayers: (players) => {
       state.players = players;
       renderRoomStatus();
@@ -645,6 +698,7 @@ function joinRoom(name) {
 // ---------------------------------------------------------------------------- Rätsel laden
 function loadSingleBoard() {
   const saved = store.get(singleKey(state.puzzle.id));
+  state.clock = new ActiveClock(saved?.ms);
   if (saved?.cells) {
     state.board = boardFromObject(state.model, saved.cells);
   } else {
@@ -666,7 +720,6 @@ async function showPuzzle(entry) {
   const model = buildModel(puzzle);
   migrateLegacySingleBoard(puzzle, model);
   Object.assign(state, { entry, puzzle, model, wrong: new Set(), solvedShown: false });
-  els.puzzleTitle.textContent = entry.label + (entry.sample ? " · Beispiel" : "");
   document.title = `${puzzle.title ?? "Rätsel"} – Um die Ecke geschaut`;
   renderGrid();
   renderClues();
@@ -721,7 +774,6 @@ function bindEvents() {
   });
   els.checkBtn.addEventListener("click", checkSolution);
   els.hintBtn.addEventListener("click", giveHint);
-  els.resetBtn.addEventListener("click", resetBoard);
   els.zoomBtn.addEventListener("click", () => {
     state.zoom = (state.zoom + 1) % ZOOM_LEVELS.length;
     prefs.zoom = state.zoom;
@@ -757,6 +809,7 @@ function bindEvents() {
   els.retryBtn.addEventListener("click", () => location.reload());
 
   document.addEventListener("visibilitychange", () => {
+    renderTimer(); // hält die Stoppuhr beim Verlassen der Seite an
     if (document.visibilityState === "visible") state.session?.reconnect(10_000);
     else saveNow();
   });
@@ -803,11 +856,11 @@ async function init() {
   els.puzzleSelect.value = entry.id;
   renderModeUi();
   await showPuzzle(entry);
+  setInterval(renderTimer, 500);
   document.documentElement.dataset.ready = "true";
 }
 
 init().catch((error) => {
   els.errorText.textContent = `Fehler beim Laden: ${error.message}`;
   els.errorBox.hidden = false;
-  els.puzzleTitle.textContent = "Nicht geladen";
 });

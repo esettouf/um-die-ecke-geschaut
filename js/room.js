@@ -3,6 +3,7 @@
 // Datenmodell (pro Raum und Rätsel):  rooms/<raum>/<rätsel>/
 //   cells/c<index>  = { l: "A", c: <Spielerfarbe> }   ein Eintrag pro Feld
 //   players/<id>    = { c: <Farbe>, s: <Cursor-Feld oder -1>, t: <Server-Zeit> }
+//   timer           = { s: <Server-Zeit des ersten Buchstabens>, f: <Server-Zeit des Lösens> }
 // Geschrieben wird immer nur das einzelne Feld (kein Überschreiben des ganzen Bretts),
 // damit gleichzeitiges Tippen mehrerer Spieler sich nicht gegenseitig löscht.
 
@@ -19,6 +20,7 @@ const FLUSH_DELAY_MS = 40;
 const CURSOR_THROTTLE_MS = 300;
 const POLL_MS = 5_000;
 const ROOM_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+const SERVER_TIME = { ".sv": "timestamp" };
 
 /** Raumname -> sicherer Firebase-Schlüssel (a-z, 0-9, -, _). */
 export function sanitizeRoom(input) {
@@ -86,8 +88,9 @@ export class RoomSession {
    * @param {(cells: Map<number, {letter: string, color: number}>) => void} [options.onCells]
    * @param {(players: Array<{id: string, color: number, cursor: number|null}>) => void} [options.onPlayers]
    * @param {(status: "connecting"|"online"|"offline"|"denied") => void} [options.onStatus]
+   * @param {(timer: {start: number|null, finish: number|null, denied: boolean}) => void} [options.onTimer]  Serverzeiten in ms
    */
-  constructor({ db, room, puzzleId, legacyPuzzleId, migrateLegacy = true, playerId, color, legacyBoard, onCells, onPlayers, onStatus, now, pollMs = POLL_MS }) {
+  constructor({ db, room, puzzleId, legacyPuzzleId, migrateLegacy = true, playerId, color, legacyBoard, onCells, onPlayers, onStatus, onTimer, now, pollMs = POLL_MS }) {
     this.db = db;
     this.migrateLegacy = migrateLegacy;
     this.pollMs = pollMs;
@@ -100,10 +103,13 @@ export class RoomSession {
     this.onCells = onCells ?? (() => {});
     this.onPlayers = onPlayers ?? (() => {});
     this.onStatus = onStatus ?? (() => {});
+    this.onTimer = onTimer ?? (() => {});
     this.now = now ?? (() => Date.now());
 
     this.cells = new Map(); // Anzeige: Feld -> {letter, color}
     this.players = [];
+    this.timer = { start: null, finish: null, denied: false };
+    this.timerBusy = new Set();
     this.status = "connecting";
 
     this.tree = {};
@@ -169,16 +175,6 @@ export class RoomSession {
     this.#scheduleFlush(FLUSH_DELAY_MS);
   }
 
-  async clearAll() {
-    await this.inflight?.catch(() => {}); // sonst landet eine unterwegs befindliche Eingabe nach dem Löschen
-    this.pending.clear();
-    this.guard.clear();
-    this.cells = new Map();
-    this.onCells(this.cells);
-    await this.db.remove(`${this.base}/cells`);
-    this.#writeThrough("put", "/cells", null);
-  }
-
   setCursor(index) {
     if (index === this.cursor) return;
     this.cursor = index;
@@ -188,6 +184,21 @@ export class RoomSession {
       this.#heartbeat();
     }, CURSOR_THROTTLE_MS);
     this.timers.add(this.cursorTimer);
+  }
+
+  /** Geschätzte Serverzeit in ms. */
+  serverNow() {
+    return this.now() + (this.clockOffset ?? 0);
+  }
+
+  /** Gemeinsame Stoppuhr: läuft ab dem ersten Buchstaben, hält beim Lösen an und läuft bei einer Änderung weiter. */
+  syncTimer({ started, solved }) {
+    this.timerWish = { started, solved };
+    if (!this.hasTree || this.stopped || this.timer.denied) return;
+    const { start, finish } = this.timer;
+    if (started && start === null) this.#writeTimer("s", SERVER_TIME);
+    else if (start !== null && solved && finish === null) this.#writeTimer("f", SERVER_TIME);
+    else if (!solved && finish !== null) this.#writeTimer("f", null);
   }
 
   // ------------------------------------------------------------------ intern
@@ -212,6 +223,7 @@ export class RoomSession {
       const own = this.tree.players?.[this.playerId];
       this.ignoredOwnTime = Number.isFinite(own?.t) ? own.t : null; // Rest einer früheren Sitzung
     }
+    this.#publishTimer(); // vor den Feldern, damit die App beim Lösen den aktuellen Stand der Uhr kennt
     this.#mergeCells();
     this.#refreshPlayers();
     if (this.migrateLegacy && !this.legacyMigrationStarted) {
@@ -331,6 +343,36 @@ export class RoomSession {
     } catch {
       // Kein Netz: der Stream-Status meldet es
     }
+  }
+
+  #publishTimer() {
+    if (this.stopped) return;
+    const { s, f } = this.tree.timer ?? {};
+    const start = Number.isFinite(s) ? s : null;
+    const finish = Number.isFinite(f) ? f : null;
+    if (start === this.timer.start && finish === this.timer.finish) return;
+    this.timer = { ...this.timer, start, finish };
+    this.onTimer(this.timer);
+  }
+
+  async #writeTimer(key, value) {
+    if (this.timerBusy.has(key)) return;
+    this.timerBusy.add(key);
+    const path = `${this.base}/timer/${key}`;
+    try {
+      if (value === null) await this.db.remove(path);
+      else await this.db.put(path, value);
+      // Der Server hat den Zeitstempel gesetzt; zurückgelesen gilt er sofort, auch wenn der Stream ihn erst später meldet.
+      this.#writeThrough("put", `/timer/${key}`, value === null ? null : await this.db.get(path));
+      this.#publishTimer();
+      if (key === "s" && this.timerWish) this.syncTimer(this.timerWish); // war das Rätsel schon gelöst, fehlt noch das Ende
+    } catch (error) {
+      if (!this.stopped && (error?.status === 401 || error?.status === 403)) {
+        this.timer = { ...this.timer, denied: true }; // ältere Firebase-Regeln kennen den Knoten "timer" nicht
+        this.onTimer(this.timer);
+      }
+    }
+    this.timerBusy.delete(key);
   }
 
   #cellsBody(batch) {
