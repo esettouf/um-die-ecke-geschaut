@@ -51,7 +51,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp -r index.html styles.css icon.svg config.js js data .nojekyll _site/
+          cp -r index.html styles.css icon.svg config.js js fonts data .nojekyll _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
