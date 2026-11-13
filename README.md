@@ -1,12 +1,18 @@
 # Um die Ecke geschaut
 
-Mobile-first Kreuzworträtsel-App für „Um die Ecke gedacht“ (ZEIT) – allein oder gemeinsam spielbar,
+Mobile-first Kreuzworträtsel-App für „Um die Ecke gedacht“ (ZEIT) – als Singleplayer oder Multiplayer spielbar,
 mit automatischem Wochen-Sync. Läuft komplett statisch auf **GitHub Pages**.
 
 - Gitter mit Wort-Hervorhebung, Hinweisleiste, Bildschirmtastatur (Handy), Zoom, Prüfen, Tipp, Fortschritt
+- Tipp gibt es erst eine Woche nach Erscheinen des Rätsels; Prüfen ebenso, außer alle Felder sind ausgefüllt
+  (ein zweiter Klick auf Prüfen blendet die Markierungen wieder aus)
 - Ä/Ö/Ü/ß werden wie bei ZEIT zu AE/OE/UE/SS eingegeben
+- Spielzeit: Die Uhr startet mit dem ersten Buchstaben und hält an, sobald das Rätsel gelöst ist. Allein zählt sie nur bei
+  sichtbarer Seite und bleibt auf dem Gerät gespeichert; im Multiplayer läuft eine Uhr für den ganzen Raum
+- Gestaltung nach dem Vorbild der New York Times (Cormorant-Wortmarke, Serifen, feine Linien, helle und dunkle Ausgabe)
 - Spielstand wird automatisch auf dem Gerät gespeichert, Archiv aller bisher synchronisierten Rätsel
-- **Gemeinsam spielen** über einen Raum-Link: Buchstaben, Farben und Cursor aller Mitspieler live
+- **Multiplayer** über einen Raum-Link: Buchstaben, Farben und Cursor aller Mitspieler live
+- Impressum am Seitenende (Quellenangabe ZEIT, Urheberrecht, Datenschutz)
 - Jeden Donnerstag holt eine GitHub-Action das neue Rätsel von ZEIT und veröffentlicht die Seite neu
 
 ## Lokal ausprobieren und testen
@@ -24,15 +30,15 @@ python tests/run_tests.py --grep Raum     # nur Browser-Tests, deren Name „Rau
 ```
 
 Der Dev-Server enthält einen **eingebauten Ersatz für Firebase**. Solange in `config.js` keine echte
-Datenbank steht, funktioniert „Gemeinsam“ damit ohne jede Einrichtung: zwei Browser-Fenster (oder PC und
-Handy per `--lan`, Adresse wird beim Start angezeigt) öffnen, in beiden auf **Gemeinsam** tippen, den Link
+Datenbank steht, funktioniert „Multiplayer“ damit ohne jede Einrichtung: zwei Browser-Fenster (oder PC und
+Handy per `--lan`, Adresse wird beim Start angezeigt) öffnen, in beiden auf **Multiplayer** tippen, den Link
 über „Link teilen“ im zweiten Gerät öffnen. Bei `--lan` fragt die Windows-Firewall beim ersten Start nach Freigabe.
 
-## Gemeinsam spielen auf GitHub Pages einrichten (Firebase)
+## Multiplayer einrichten (Firebase)
 
 GitHub Pages liefert nur statische Dateien. Für Live-Multiplayer braucht die Seite daher eine kleine Datenbank
 (Firebase Realtime Database, kostenloses Spark-Kontingent genügt). **Ohne diese Einrichtung zeigt die Seite einen
-Hinweis und „Gemeinsam“ bleibt aus** – genau das war vorher der Fehler: `config.js` enthielt keine Datenbank, die
+Hinweis und „Multiplayer“ bleibt aus** – genau das war vorher der Fehler: `config.js` enthielt keine Datenbank, die
 App tat so, als wäre alles in Ordnung, und die Buchstaben kamen nie beim anderen Gerät an.
 
 1. In der [Firebase Console](https://console.firebase.google.com) ein Projekt anlegen (Analytics kann aus bleiben).
@@ -40,6 +46,7 @@ App tat so, als wäre alles in Ordnung, und die Buchstaben kamen nie beim andere
 3. Reiter **Regeln**: den Inhalt von [database.rules.json](database.rules.json) einfügen und **Veröffentlichen**.
    Die Regeln erlauben nur das Lesen/Schreiben eines Raums, wenn man dessen Namen kennt (ein Raum-Code ist also
    wie ein Passwort), und prüfen das Format der Einträge. Im Regel-Simulator der Konsole lassen sie sich testen.
+   Wer die Regeln schon früher veröffentlicht hat, muss sie für die gemeinsame Uhr (Knoten `timer`) einmal neu einfügen.
 4. Oben im Reiter **Daten** steht die Adresse, z. B. `https://mein-projekt-default-rtdb.europe-west1.firebasedatabase.app`.
 5. In [config.js](config.js) eintragen (Vorlage: [config.example.js](config.example.js)):
 
@@ -105,7 +112,9 @@ Jeder Push auf `main` testet und veröffentlicht neu; Pull Requests werden nur g
 
 ```text
 index.html, styles.css, icon.svg, config.js      Oberfläche und Einstellungen
+fonts/                                            Schriften (Source Serif 4, Libre Franklin, Cormorant Garamond; SIL OFL)
 js/puzzle.js                                      Rätselmodell: Wörter, Navigation, Prüfung (ohne DOM)
+js/clock.js                                       Spielzeit: Anzeigeformat und Stoppuhr
 js/rtdb.js                                        Firebase-REST-Client mit Live-Stream und Auto-Reconnect
 js/room.js                                        Mehrspieler-Sitzung: Felder, Mitspieler, Cursor, Offline-Puffer
 js/app.js                                         Oberfläche und Zusammenspiel
@@ -138,8 +147,9 @@ und ein Feld sowohl ein waagerechtes als auch ein senkrechtes Wort mit derselben
 
 | Beobachtung | Ursache / Lösung |
 | --- | --- |
-| „Gemeinsam spielen ist noch nicht eingerichtet“ | `databaseURL` in `config.js` fehlt, siehe Firebase-Abschnitt |
+| „Multiplayer ist noch nicht eingerichtet“ | `databaseURL` in `config.js` fehlt, siehe Firebase-Abschnitt |
 | Status „Zugriff verweigert“ | Firebase-Regeln nicht veröffentlicht oder falsche Adresse |
+| Gemeinsame Uhr zeigt „–:–“ | Die veröffentlichten Firebase-Regeln kennen den Knoten `timer` noch nicht: [database.rules.json](database.rules.json) erneut einfügen und veröffentlichen |
 | Status „Offline – versuche es erneut“ | Keine Verbindung zur Datenbank; die Seite verbindet selbst neu |
 | Neues Rätsel fehlt | *Actions → Sync current crossword* ansehen; ggf. von Hand starten |
 | Sync meldet „HTTP 407“ o. ä. | Der Rechner erreicht spiele.zeit.de nicht (z. B. Firmenproxy); in GitHub Actions läuft der Sync auf GitHub-Servern ohne diese Sperre, oder `--from-file` nutzen |
