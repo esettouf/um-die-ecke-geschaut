@@ -1,5 +1,5 @@
 import { assert, cleanup, eventually, group, hooks, sleep, test } from "./harness.js";
-import { RtdbClient } from "../../js/rtdb.js";
+import { RtdbClient, RtdbError } from "../../js/rtdb.js";
 import { PLAYER_COLORS, RoomSession, colorForPlayer, randomPlayerId, randomRoomCode, sanitizeRoom } from "../../js/room.js";
 
 const BASE = `${location.origin}/__rtdb`;
@@ -8,11 +8,12 @@ const fast = { retryMinMs: 30, retryMaxMs: 150 };
 
 /** Startet einen "Spieler" (eigene Sitzung wie ein eigenes Gerät) und merkt sich, was er sieht. */
 function player(room, id, { color = 0, db = new RtdbClient(BASE, fast), puzzleId = "p1", legacyPuzzleId, legacyBoard, pollMs } = {}) {
-  const seen = { players: [], statuses: [] };
+  const seen = { players: [], statuses: [], timer: { start: null, finish: null, denied: false } };
   const session = new RoomSession({
     db, room, puzzleId, legacyPuzzleId, playerId: id, color, legacyBoard, pollMs,
     onPlayers: (players) => (seen.players = players),
     onStatus: (status) => seen.statuses.push(status),
+    onTimer: (timer) => (seen.timer = timer),
   });
   session.start();
   cleanup(() => session.stop());
@@ -136,18 +137,6 @@ group("Mehrspieler: Felder", () => {
     await eventually(() => b.letters() === "", { message: `B sieht: ${b.letters()}` });
   });
 
-  test("clearAll leert den Raum für alle", async () => {
-    await hooks.reset();
-    const room = unique();
-    const a = player(room, "aaa");
-    const b = player(room, "bbb");
-    a.session.setCell(1, "A");
-    b.session.setCell(2, "B");
-    await eventually(() => a.letters() === "1A,2B" && b.letters() === "1A,2B");
-    await a.session.clearAll();
-    await eventually(() => a.letters() === "" && b.letters() === "", { message: `A: ${a.letters()} | B: ${b.letters()}` });
-  });
-
   test("Räume und Rätsel sind voneinander getrennt", async () => {
     await hooks.reset();
     const room = unique();
@@ -168,6 +157,80 @@ group("Mehrspieler: Felder", () => {
     await db.patch(`rooms/${room}/p1/cells`, { c1: { l: "AB", c: 0 }, x9: { l: "Q" }, c2: { l: "Z", c: 3 }, c3: "kaputt" });
     const a = player(room, "aaa");
     await eventually(() => a.letters() === "2Z", { message: `A sieht: ${a.letters()}` });
+  });
+});
+
+group("Mehrspieler: Uhr", () => {
+  test("Start beim ersten Buchstaben, Ende beim Lösen, Fortsetzen bei Änderung – für alle gleich", async () => {
+    await hooks.reset();
+    const room = unique();
+    const a = player(room, "aaa");
+    const b = player(room, "bbb", { color: 1 });
+    await eventually(() => a.session.hasTree && b.session.hasTree);
+
+    a.session.syncTimer({ started: false, solved: false });
+    await sleep(150);
+    assert.equal(b.seen.timer.start, null, "ohne Buchstaben läuft keine Uhr");
+
+    a.session.syncTimer({ started: true, solved: false });
+    await eventually(() => a.seen.timer.start > 0 && b.seen.timer.start === a.seen.timer.start, {
+      message: `A: ${JSON.stringify(a.seen.timer)} B: ${JSON.stringify(b.seen.timer)}`,
+    });
+    const { start } = a.seen.timer;
+
+    b.session.syncTimer({ started: true, solved: false }); // der Nachzügler startet nichts neu
+    await sleep(200);
+    assert.equal(a.seen.timer.start, start);
+    assert.equal(b.seen.timer.start, start);
+
+    b.session.syncTimer({ started: true, solved: true });
+    await eventually(() => a.seen.timer.finish >= start && b.seen.timer.finish === a.seen.timer.finish, {
+      message: `A: ${JSON.stringify(a.seen.timer)} B: ${JSON.stringify(b.seen.timer)}`,
+    });
+
+    a.session.syncTimer({ started: true, solved: false }); // Änderung nach dem Lösen: die Uhr läuft weiter
+    await eventually(() => a.seen.timer.finish === null && b.seen.timer.finish === null, {
+      message: `A: ${JSON.stringify(a.seen.timer)} B: ${JSON.stringify(b.seen.timer)}`,
+    });
+    assert.equal(b.seen.timer.start, start);
+  });
+
+  test("Wer später beitritt, bekommt Start und Ende des Raums", async () => {
+    await hooks.reset();
+    const room = unique();
+    const a = player(room, "aaa");
+    await eventually(() => a.session.hasTree);
+    a.session.syncTimer({ started: true, solved: false });
+    await eventually(() => a.seen.timer.start > 0);
+    a.session.syncTimer({ started: true, solved: true });
+    await eventually(() => a.seen.timer.finish > 0);
+
+    const late = player(room, "ccc", { color: 2 });
+    await eventually(() => late.seen.timer.finish === a.seen.timer.finish, { message: JSON.stringify(late.seen.timer) });
+    assert.equal(late.seen.timer.start, a.seen.timer.start);
+    assert.ok(Math.abs(late.session.serverNow() - Date.now()) < 5_000);
+  });
+
+  test("Ältere Firebase-Regeln ohne Uhr-Knoten: Uhr meldet denied, der Rest läuft weiter", async () => {
+    const denied = {
+      listen: (path, { onTree, onState }) => {
+        onState("online");
+        onTree(null);
+        return { stop() {}, reconnect() {} };
+      },
+      get: async () => null,
+      put: async () => {
+        throw new RtdbError(401, "Permission denied");
+      },
+      patch: async () => {},
+      remove: async () => {},
+    };
+    const a = player(unique(), "aaa", { db: denied });
+    a.session.syncTimer({ started: true, solved: false });
+    await eventually(() => a.seen.timer.denied, { message: JSON.stringify(a.seen.timer) });
+    a.session.setCell(1, "A");
+    await sleep(100);
+    assert.equal(a.letters(), "1A");
   });
 });
 

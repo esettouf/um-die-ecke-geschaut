@@ -2,7 +2,7 @@ import { runAll } from "./harness.js";
 
 const out = document.getElementById("out");
 const summary = document.getElementById("summary");
-const MODULES = ["./puzzle.test.js", "./rtdb.test.js", "./room.test.js", "./app.test.js"];
+const MODULES = ["./puzzle.test.js", "./clock.test.js", "./rtdb.test.js", "./room.test.js", "./app.test.js"];
 
 const results = [];
 function print(result) {

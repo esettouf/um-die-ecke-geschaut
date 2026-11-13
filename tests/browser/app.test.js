@@ -3,6 +3,9 @@ import { assert, cleanup, eventually, group, hooks, sleep, test } from "./harnes
 const DATA = "tests/fixtures/data/";
 const SOLUTION = "KATZE.." + ".U..I.." + "ATLASOB" + "TOR..FA" + ".....ED" + ".....N."; // 7 x 6, Index = y * 7 + x
 const rand = () => Math.random().toString(36).slice(2, 8);
+// Das Fixture-Rätsel erscheint am 11.11.2026; Prüfen und Tipp gibt es ab dem 18.11.2026.
+const HELP_OPEN = { now: "2026-11-18T12:00:00Z" };
+const HELP_LOCKED = { now: "2026-11-17T12:00:00Z" };
 
 class App {
   constructor(frame) {
@@ -105,7 +108,7 @@ group("App allein", () => {
     assert.equal(app.progress, "0 / 22");
     assert.equal(app.clue, "1 waagerecht: Schnurrendes Haustier mit Samtpfoten");
     assert.equal(app.selected, 0);
-    assert.ok(app.$("#puzzleTitle").textContent.includes("Nr. 2999"));
+    assert.ok(app.doc.title.includes("Nr. 2999"), app.doc.title);
     const options = app.$$("#puzzleSelect option").map((o) => o.textContent);
     assert.deepEqual(options, ["Nr. 2999 · 11.11.2026 (aktuell)", "Nr. 2998 · 04.11.2026"]);
     assert.equal(app.mode, "single");
@@ -169,7 +172,7 @@ group("App allein", () => {
   });
 
   test("Prüfen markiert nur falsche Felder; Ändern entfernt die Markierung", async () => {
-    const app = await openApp();
+    const app = await openApp({ search: HELP_OPEN });
     app.type("kxtze");
     app.click("#checkBtn");
     assert.deepEqual(app.$$(".cell.is-wrong").map((c) => Number(c.dataset.index)), [1]);
@@ -181,12 +184,155 @@ group("App allein", () => {
     assert.ok(app.toastText.includes("alles richtig"), app.toastText);
   });
 
+  test("Nochmal Prüfen blendet die Markierungen aus, danach prüft es wieder", async () => {
+    const app = await openApp({ search: HELP_OPEN });
+    app.type("kxtze");
+    assert.equal(app.$("#checkLabel").textContent, "Prüfen");
+    app.click("#checkBtn");
+    assert.equal(app.$$(".cell.is-wrong").length, 1);
+    assert.equal(app.$("#checkLabel").textContent, "Ausblenden");
+    app.click("#checkBtn");
+    assert.equal(app.$$(".cell.is-wrong").length, 0);
+    assert.equal(app.letters.slice(0, 5), "KXTZE", "Buchstaben müssen bleiben");
+    assert.equal(app.$("#checkLabel").textContent, "Prüfen");
+    app.click("#checkBtn");
+    assert.equal(app.$$(".cell.is-wrong").length, 1);
+  });
+
+  test("Prüfen und Tipp sind in der ersten Woche gesperrt und erklären warum", async () => {
+    const app = await openApp({ search: HELP_LOCKED });
+    for (const id of ["#checkBtn", "#hintBtn"]) {
+      assert.equal(app.$(id).getAttribute("aria-disabled"), "true");
+      assert.ok(app.$(id).title.includes("18.11.2026"), app.$(id).title);
+    }
+    app.type("kxtze");
+    app.click("#checkBtn");
+    assert.equal(app.$$(".cell.is-wrong").length, 0);
+    assert.ok(app.toastText.includes("18.11.2026"), app.toastText);
+    app.clickCell(8);
+    app.click("#hintBtn");
+    assert.equal(app.cell(8).querySelector(".ch").textContent, "");
+    assert.equal(app.progress, "5 / 22");
+  });
+
+  test("Vor Ablauf der Woche geht Prüfen, sobald alle Felder ausgefüllt sind; Tipp bleibt gesperrt", async () => {
+    const app = await openApp({ search: HELP_LOCKED });
+    await solveCompletely(app);
+    app.clickCell(0);
+    app.type("x"); // alles ausgefüllt, aber ein Feld falsch
+    assert.equal(app.progress, "22 / 22");
+    assert.equal(app.$("#checkBtn").getAttribute("aria-disabled"), null);
+    assert.equal(app.$("#hintBtn").getAttribute("aria-disabled"), "true");
+
+    app.click("#checkBtn");
+    assert.deepEqual(app.$$(".cell.is-wrong").map((c) => Number(c.dataset.index)), [0]);
+    assert.equal(app.$("#checkLabel").textContent, "Ausblenden");
+
+    app.clickCell(2);
+    app.key("Backspace"); // wieder unvollständig, die Markierung lässt sich trotzdem noch ausblenden
+    assert.equal(app.$("#checkBtn").getAttribute("aria-disabled"), null);
+    app.click("#checkBtn");
+    assert.equal(app.$$(".cell.is-wrong").length, 0);
+    assert.equal(app.$("#checkBtn").getAttribute("aria-disabled"), "true");
+    app.click("#checkBtn");
+    assert.ok(app.toastText.includes("alle Felder"), app.toastText);
+    assert.equal(app.$$(".cell.is-wrong").length, 0);
+  });
+
+  test("Ein Rätsel aus einer früheren Woche ist freigeschaltet (Rätselwechsel aktualisiert die Sperre)", async () => {
+    const app = await openApp({ search: HELP_LOCKED });
+    assert.equal(app.$("#checkBtn").getAttribute("aria-disabled"), "true");
+    const select = app.$("#puzzleSelect");
+    select.value = "2026-11-04";
+    select.dispatchEvent(new app.win.Event("change"));
+    await eventually(() => app.doc.title.includes("2998"), { message: "Rätselwechsel" });
+    assert.equal(app.$("#checkBtn").getAttribute("aria-disabled"), null);
+    assert.equal(app.$("#hintBtn").title, "");
+  });
+
   test("Tipp deckt den Buchstaben des markierten Felds auf", async () => {
-    const app = await openApp();
+    const app = await openApp({ search: HELP_OPEN });
     app.clickCell(8);
     app.click("#hintBtn");
     assert.equal(app.cell(8).querySelector(".ch").textContent, "U");
     assert.equal(app.progress, "1 / 22");
+  });
+
+  test("Es gibt keinen Leeren-Knopf mehr", async () => {
+    const app = await openApp();
+    assert.equal(app.$("#resetBtn"), null);
+    assert.ok(![...app.$$(".actions .btn")].some((button) => button.textContent.includes("Leeren")));
+  });
+
+  test("Unter der Wortmarke steht nichts: keine Schlagzeile, kein Untertitel, keine Nummer- und Datumszeile", async () => {
+    const app = await openApp();
+    assert.equal(app.$(".story-head"), null);
+    assert.equal(app.$("#puzzleTitle"), null);
+    assert.equal(app.$(".masthead").children.length, 1, "nur die Wortmarke");
+    const select = app.$("#puzzleSelect");
+    select.value = "2026-11-04";
+    select.dispatchEvent(new app.win.Event("change"));
+    await eventually(() => app.doc.title.includes("2998"), { message: "Fenstertitel wechselt nicht" });
+  });
+
+  test("Spielmodi heißen Singleplayer und Multiplayer", async () => {
+    const app = await openApp();
+    assert.deepEqual(app.$$(".mode-btn").map((button) => button.textContent), ["Singleplayer", "Multiplayer"]);
+  });
+
+  test("Impressum nennt die Quelle (DIE ZEIT, Um die Ecke gedacht) und das Urheberrecht", async () => {
+    const app = await openApp();
+    const text = app.$("#impressum").textContent;
+    assert.ok(text.includes("Impressum"));
+    assert.ok(text.includes("Um die Ecke gedacht") && text.includes("DIE ZEIT"), text);
+    assert.ok(text.includes("urheberrechtlich geschützt") && text.includes("in keiner Verbindung"), text);
+    assert.ok(app.$("#impressum a").href.startsWith("https://www.zeit.de/"));
+  });
+
+  test("Spielzeit startet erst mit dem ersten Buchstaben", async () => {
+    const app = await openApp();
+    assert.equal(app.$("#timer").textContent, "00:00");
+    await sleep(1300);
+    assert.equal(app.$("#timer").textContent, "00:00", "Uhr läuft ohne Eingabe");
+    app.type("k");
+    await eventually(() => app.$("#timer").textContent !== "00:00", { timeout: 4000, message: "Uhr läuft nicht an" });
+  });
+
+  test("Spielzeit hält beim Lösen an und läuft nach einer Änderung weiter", async () => {
+    const app = await openApp();
+    app.type("k");
+    await eventually(() => app.$("#timer").textContent !== "00:00", { timeout: 4000, message: "Uhr läuft nicht an" });
+    await solveCompletely(app);
+    assert.ok(app.$("#timer").classList.contains("is-stopped"));
+    const stopped = app.$("#timer").textContent;
+    assert.ok(app.$("#bannerTime").textContent.includes(stopped), app.$("#bannerTime").textContent);
+    await sleep(1600);
+    assert.equal(app.$("#timer").textContent, stopped, "Uhr läuft trotz gelöstem Rätsel");
+
+    app.clickCell(0);
+    app.type("x");
+    assert.ok(!app.$("#timer").classList.contains("is-stopped"));
+    await eventually(() => app.$("#timer").textContent !== stopped, { timeout: 4000, message: "Uhr läuft nicht weiter" });
+  });
+
+  test("Spielzeit bleibt nach dem Neuladen erhalten und läuft weiter", async () => {
+    localStorage.clear();
+    localStorage.setItem("udeg:v2:single:2026-11-11", JSON.stringify({ cells: { 0: "K" }, ms: 125_000 }));
+    const app = await openApp({ keepStorage: true });
+    assert.equal(app.$("#timer").textContent, "02:05");
+    await eventually(() => app.$("#timer").textContent !== "02:05", { timeout: 4000, message: "Uhr läuft nicht weiter" });
+    assert.ok(app.$("#timer").textContent >= "02:06", app.$("#timer").textContent);
+  });
+
+  test("Ein bereits gelöstes Rätsel zeigt die gespeicherte Zeit und läuft nicht", async () => {
+    localStorage.clear();
+    const cells = Object.fromEntries([...SOLUTION].flatMap((letter, index) => (letter === "." ? [] : [[index, letter]])));
+    localStorage.setItem("udeg:v2:single:2026-11-11", JSON.stringify({ cells, ms: 61_000 }));
+    const app = await openApp({ keepStorage: true });
+    assert.equal(app.$("#timer").textContent, "01:01");
+    await sleep(1200);
+    assert.equal(app.$("#timer").textContent, "01:01");
+    assert.ok(app.$("#timer").classList.contains("is-stopped"));
   });
 
   test("Vollständig richtig gelöst: Fortschritt, Banner, kein Banner nach Änderung", async () => {
@@ -200,19 +346,6 @@ group("App allein", () => {
     assert.ok(app.$("#banner").hidden, "Banner bleibt trotz Fehler");
   });
 
-  test("Zurücksetzen fragt nach: Abbrechen behält, OK leert", async () => {
-    const app = await openApp();
-    app.type("kat");
-    app.click("#resetBtn");
-    assert.ok(app.$("#confirmDialog").open);
-    app.click('#confirmDialog button[value="cancel"]');
-    await eventually(() => !app.$("#confirmDialog").open);
-    assert.equal(app.letters.slice(0, 3), "KAT");
-    app.click("#resetBtn");
-    app.click("#confirmOk");
-    await eventually(() => app.letters === "·".repeat(22), { message: app.letters });
-  });
-
   test("Spielstand bleibt pro Rätsel erhalten (Neuladen und Rätselwechsel)", async () => {
     const first = await openApp();
     first.type("kat");
@@ -223,7 +356,7 @@ group("App allein", () => {
     const select = reloaded.$("#puzzleSelect");
     select.value = "2026-11-04";
     select.dispatchEvent(new reloaded.win.Event("change"));
-    await eventually(() => reloaded.$("#puzzleTitle").textContent.includes("2998"), { message: "Rätselwechsel" });
+    await eventually(() => reloaded.doc.title.includes("2998"), { message: "Rätselwechsel" });
     assert.equal(reloaded.letters, "·".repeat(22));
     reloaded.type("zz");
     select.value = "2026-11-11";
@@ -276,6 +409,14 @@ group("App allein", () => {
 });
 
 group("Layout", () => {
+  test("Schriften werden mitgeliefert, die Wortmarke ist eine Antiqua (keine Fraktur)", async () => {
+    const app = await openApp({ width: 390, height: 700 });
+    assert.ok(app.win.getComputedStyle(app.$(".nameplate")).fontFamily.startsWith('"Cormorant Garamond"'));
+    for (const font of ['700 32px "Cormorant Garamond"', 'italic 600 32px "Cormorant Garamond"', '700 20px "Source Serif 4"', '600 16px "Libre Franklin"']) {
+      const faces = await app.doc.fonts.load(font);
+      assert.ok(faces.length > 0 && faces[0].status === "loaded", `Schrift fehlt: ${font}`);
+    }
+  });
   test("Smartphone-Breite: Seite scrollt nicht seitlich, Dock klebt unten, Felder gut tippbar", async () => {
     const app = await openApp({ width: 390, height: 700 });
     const root = app.doc.documentElement;
@@ -370,17 +511,35 @@ group("App gemeinsam", () => {
     await eventually(() => a.letters === expected && b.letters === expected, { message: `A: ${a.letters} B: ${b.letters}` });
   });
 
-  test("Zurücksetzen im Raum leert für alle", async () => {
+  test("Gemeinsame Uhr: läuft ab dem ersten Buchstaben, hält für alle beim Lösen an, Nachzügler sehen dieselbe Zeit", async () => {
     await hooks.reset();
     const room = `raum-${rand()}`;
     const a = await openApp({ room, pid: "aaa" });
     const b = await openApp({ room, pid: "bbb", keepStorage: true });
-    a.type("kat");
-    await eventually(() => b.letters.slice(0, 3) === "KAT");
-    a.click("#resetBtn");
-    assert.ok(a.$("#confirmText").textContent.includes("alle Mitspieler"));
-    a.click("#confirmOk");
-    await eventually(() => a.letters === "·".repeat(22) && b.letters === "·".repeat(22), { message: `A: ${a.letters} B: ${b.letters}` });
+    await eventually(() => a.$("#roomStatus").textContent === "Verbunden" && b.$("#roomStatus").textContent === "Verbunden");
+    assert.equal(a.$("#timer").textContent, "00:00");
+    assert.equal(b.$("#timer").textContent, "00:00");
+
+    a.type("k");
+    await eventually(() => a.$("#timer").textContent !== "00:00" && b.$("#timer").textContent !== "00:00", {
+      timeout: 5000, message: `A: ${a.$("#timer").textContent} B: ${b.$("#timer").textContent}`,
+    });
+
+    await solveCompletely(a);
+    await eventually(() => a.$("#timer").classList.contains("is-stopped") && b.$("#timer").classList.contains("is-stopped"), {
+      timeout: 5000, message: `A: ${a.letters} B: ${b.letters}`,
+    });
+    await eventually(() => a.$("#timer").textContent === b.$("#timer").textContent, {
+      message: `A: ${a.$("#timer").textContent} B: ${b.$("#timer").textContent}`,
+    });
+    const stopped = a.$("#timer").textContent;
+    await sleep(1300);
+    assert.equal(a.$("#timer").textContent, stopped);
+    assert.equal(b.$("#timer").textContent, stopped);
+
+    const late = await openApp({ room, pid: "ccc", keepStorage: true });
+    await eventually(() => late.$("#timer").textContent === stopped, { message: `Nachzügler: ${late.$("#timer").textContent} statt ${stopped}` });
+    assert.ok(late.$("#timer").classList.contains("is-stopped"));
   });
 
   test("Verbindungsabbruch: danach wieder verbunden und Tippen funktioniert weiter", async () => {

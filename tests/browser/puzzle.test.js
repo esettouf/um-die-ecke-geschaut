@@ -1,7 +1,7 @@
 import { assert, group, test } from "./harness.js";
 import {
   adjacentWord, boardFromObject, boardToObject, buildModel, checkBoard, emptyBoard, firstEmptyCell,
-  hasBothWords, isWordFilled, lettersFromText, neighbor, resolveDirection, stepInWord, wordAt,
+  hasBothWords, helpLockedUntil, isWordFilled, lettersFromText, neighbor, resolveDirection, stepInWord, wordAt,
 } from "../../js/puzzle.js";
 
 const fixture = await (await fetch("/tests/fixtures/data/2026-11-11.json")).json();
@@ -87,6 +87,33 @@ group("Modell", () => {
     board[0] = "X";
     assert.deepEqual(checkBoard(m, board).wrong, []);
     assert.ok(!checkBoard(m, board).solved);
+  });
+});
+
+group("Freischaltung von Prüfen und Tipp", () => {
+  const puzzle = { publishedAt: "2026-11-11" };
+
+  test("Eine Woche gesperrt, ab Mittwoch 0 Uhr Berliner Zeit frei", () => {
+    assert.equal(helpLockedUntil(puzzle, new Date("2026-11-11T12:00:00Z")), "2026-11-18");
+    assert.equal(helpLockedUntil(puzzle, new Date("2026-11-17T22:59:00Z")), "2026-11-18"); // 23:59 in Berlin
+    assert.equal(helpLockedUntil(puzzle, new Date("2026-11-17T23:00:00Z")), null); // 00:00 in Berlin
+    assert.equal(helpLockedUntil(puzzle, new Date("2027-01-01T00:00:00Z")), null);
+  });
+
+  test("Sommer-/Winterzeit verschiebt den Tag nicht", () => {
+    const summer = { publishedAt: "2026-10-21" }; // Zeitumstellung am 25.10.
+    assert.equal(helpLockedUntil(summer, new Date("2026-10-27T22:30:00Z")), "2026-10-28"); // 23:30 in Berlin
+    assert.equal(helpLockedUntil(summer, new Date("2026-10-27T23:00:00Z")), null);
+  });
+
+  test("Monats- und Jahreswechsel", () => {
+    assert.equal(helpLockedUntil({ publishedAt: "2026-12-30" }, new Date("2026-12-31T12:00:00Z")), "2027-01-06");
+  });
+
+  test("Ohne Erscheinungsdatum gibt es keine Sperre", () => {
+    assert.equal(helpLockedUntil({}, new Date()), null);
+    assert.equal(helpLockedUntil(null, new Date()), null);
+    assert.equal(helpLockedUntil({ publishedAt: "bald" }, new Date()), null);
   });
 });
 
