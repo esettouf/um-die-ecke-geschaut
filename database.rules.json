@@ -26,6 +26,11 @@
               "$other": { ".validate": false }
             }
           },
+          "timer": {
+            "s": { ".validate": "newData.isNumber()" },
+            "f": { ".validate": "newData.isNumber()" },
+            "$other": { ".validate": false }
+          },
           "$other": { ".validate": false }
         }
       }
