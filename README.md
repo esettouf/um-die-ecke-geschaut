@@ -1,3 +1,5 @@
+# Important Note: This project is entirely AI-generated. No line of code was written by myself. There was an idea for a fun game, so I implemented it.
+
 # Um die Ecke geschaut
 
 Mobile-first Kreuzworträtsel-App für „Um die Ecke gedacht“ (ZEIT) – als Singleplayer oder Multiplayer spielbar,
